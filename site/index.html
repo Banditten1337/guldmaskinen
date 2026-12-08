@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guldmaskinen</title>
+<meta name="theme-color" content="#14432f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Guldmaskinen">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: en goblin-bankmands handelsbog: kort, præcis, ingen pynt. Hvad skal købes, til hvad, og hvornår skal det sælges.
+   IDEA: Blackwater-kartellets hovedbog: grøn filt, møntfarver, tydelige stempler (KØB / SÆLG NU / VENT).
+   PICTURE: dagens bedste flip som et stort handelskort med møntpriser i fuld størrelse.
+   COLOUR and TYPE: goblingrøn som ground, guld/sølv/kobber kun til mønter, rød kun til advarsler. Marcellus + Inter.
+   LAYOUT: grønt toplag med status og valg, handelskort øverst, faner nedenunder, tabeller der stables på mobil. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f8f5,#0a1712);--panel:light-dark(#ffffff,#10231b);--line:light-dark(#dfe7e1,#1f3a2e);
+--ink:light-dark(#11211a,#e8f1eb);--mute:light-dark(#5b6d63,#93a99d);--felt:light-dark(#14432f,#0f3424);--felt-ink:#eef7f0;
+--gold:light-dark(#9a6b00,#f1c24a);--silver:light-dark(#6d7780,#c9d1d8);--copper:light-dark(#a3542a,#e08a5a);
+--buy:light-dark(#137a46,#3fd98a);--wait:light-dark(#9a6200,#f0b84a);--bad:light-dark(#b42318,#ff7a6b);--chip:light-dark(#eef4f0,#163126)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:Marcellus,Georgia,serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}
+a{color:inherit}
+button,input{font:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+.top{background:var(--felt);color:var(--felt-ink);padding:22px 0 26px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:end;justify-content:space-between}
+.top h1{font-size:clamp(30px,4vw,44px)}
+.top .sub{opacity:.82;font-size:14px;margin-top:6px}
+.status{display:inline-flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;background:#4be39a;box-shadow:0 0 0 4px #4be39a33}
+.dot.err{background:#ff8a7a;box-shadow:0 0 0 4px #ff8a7a33}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:inline-flex;background:#ffffff1a;border-radius:12px;padding:3px}
+.seg button{border:0;background:none;color:inherit;padding:9px 14px;border-radius:9px;min-height:40px;cursor:pointer;font-weight:600}
+.seg button[aria-pressed=true]{background:#fff;color:#14432f}
+.field{display:inline-flex;align-items:center;gap:8px;background:#ffffff1a;border-radius:12px;padding:3px 3px 3px 12px;font-size:14px}
+.field input{width:90px;border:0;border-radius:9px;padding:9px 10px;min-height:40px;font-size:16px;background:#fff;color:#11211a}
+.ibtn{border:0;border-radius:12px;min-height:46px;padding:0 14px;background:#ffffff1a;color:inherit;cursor:pointer;font-weight:600}
+.ibtn[aria-pressed=false]{opacity:.6}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.alert{margin:16px 0 0;padding:12px 16px;border-radius:12px;background:light-dark(#fff4e5,#3a2a0a);color:light-dark(#7a4b00,#ffd48a);font-size:15px}
+/* handelskort */
+.hero{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px;margin:24px auto 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,2.4vw,28px)}
+.best .lbl{font-size:14px;color:var(--mute);font-weight:600}
+.best .item{display:flex;gap:16px;align-items:center;margin:12px 0 18px}
+.best .item img{width:64px;height:64px;border-radius:12px;border:2px solid var(--line)}
+.best .item h2{font-size:clamp(26px,3.2vw,38px)}
+.prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.price{background:var(--chip);border-radius:14px;padding:14px 16px}
+.price>span{display:block;font-size:13px;color:var(--mute);font-weight:600}
+.price b{display:block;font-size:clamp(22px,2.6vw,30px);font-weight:700;white-space:nowrap;margin-top:2px}
+.price.go{background:var(--felt);color:var(--felt-ink)}.price.go>span{color:#cfe7d8}
+.reasons{margin:16px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px}
+.reasons li{background:var(--chip);border-radius:999px;padding:5px 12px;font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer;font-weight:600}
+.btn.pri{background:var(--buy);border-color:var(--buy);color:light-dark(#fff,#062014)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.empty{color:var(--mute);font-size:16px;padding:8px 0}
+.empty b{color:var(--ink)}
+.sum h3{font-size:22px;margin-bottom:14px}
+.kpi{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.kpi span{color:var(--mute)}.kpi b{font-size:20px;white-space:nowrap}
+.g{color:var(--gold)}.s{color:var(--silver)}.c{color:var(--copper)}
+.coins{white-space:nowrap}
+.price.go .g,.price.go .s,.price.go .c{color:inherit}
+/* faner */
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:22px auto 0;border-bottom:1px solid var(--line)}
+.tabs button{flex:none;border:0;background:none;color:var(--mute);padding:12px 14px;min-height:46px;font-weight:600;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--buy)}
+.tabs .n{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--chip);font-size:13px;text-align:center}
+.idx{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;height:120px;margin:10px 0 4px}
+.idx div{background:var(--chip);border-radius:4px 4px 0 0;position:relative}
+.idx div.lo{background:light-dark(#b9e3cb,#1d5a3c)}.idx div.hi{background:light-dark(#f3d48a,#7a5a12)}.idx div.now{outline:2px solid var(--ink)}
+.idxl{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;font-size:11px;color:var(--mute);text-align:center}
+.nowtag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;background:var(--buy);color:light-dark(#fff,#062014)}
+.nowtag.sell{background:var(--wait)}
+.tabs .n.hot{background:var(--buy);color:light-dark(#fff,#062014)}
+section.pane{padding:20px 0 40px}
+.intro{color:var(--mute);margin:0 0 14px;max-width:70ch}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{padding:11px 12px;text-align:right;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600;background:var(--chip)}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:0}
+tbody tr.row{cursor:pointer}tbody tr.row:hover{background:var(--chip)}
+.nm{display:flex;gap:10px;align-items:center;font-weight:600}
+.nm img{width:30px;height:30px;border-radius:7px;flex:none}
+.q0{color:#9d9d9d}.q1{color:var(--ink)}.q2{color:light-dark(#178a12,#3ee63a)}.q3{color:light-dark(#0057b8,#4aa3ff)}.q4{color:light-dark(#8a2bd6,#c27dff)}.q5{color:light-dark(#c05f00,#ff9a2e)}
+.badge{display:inline-block;min-width:28px;padding:3px 8px;border-radius:8px;font-weight:700;text-align:center;font-size:14px}
+.bA{background:light-dark(#d8f3e3,#123f2a);color:var(--buy)}.bB{background:light-dark(#fdf0d4,#3a2d0c);color:var(--wait)}.bC{background:light-dark(#fde3e0,#3d1713);color:var(--bad)}
+.stamp{display:inline-block;padding:4px 10px;border-radius:8px;font-weight:700;font-size:13px;letter-spacing:.02em}
+.st-sell{background:var(--buy);color:light-dark(#fff,#062014)}.st-wait{background:light-dark(#fdf0d4,#3a2d0c);color:var(--wait)}.st-loss{background:light-dark(#fde3e0,#3d1713);color:var(--bad)}
+tr.more td{background:var(--chip);text-align:left}
+.more-in{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:18px;align-items:center}
+.spark{width:100%;height:70px;display:block}
+.adv{font-size:15px}
+.add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,.7fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin-bottom:16px}
+.add label{display:block;font-size:13px;color:var(--mute);font-weight:600;margin-bottom:4px}
+.add input{width:100%;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;min-height:46px;padding:0 12px;font-size:16px}
+.ac{position:relative}
+.ac ul{position:absolute;z-index:5;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #0003;max-height:320px;overflow:auto}
+.ac li button{width:100%;display:flex;gap:10px;align-items:center;justify-content:space-between;border:0;background:none;color:var(--ink);padding:8px 10px;border-radius:8px;cursor:pointer;text-align:left}
+.ac li button:hover,.ac li button:focus{background:var(--chip)}
+.dlg{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.dlg.open{display:flex}
+.dlg .card{width:min(440px,100%)}
+.dlg h3{font-size:24px;margin-bottom:6px}
+.dlg label{display:block;font-size:13px;color:var(--mute);font-weight:600;margin:12px 0 4px}
+.dlg input{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;min-height:46px;padding:0 12px;font-size:16px}
+.hint{font-size:13px;color:var(--mute);margin-top:4px}
+.guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.guide h3{font-size:20px;margin-bottom:6px}
+.guide p{margin:0;color:var(--mute)}
+footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--mute);font-size:14px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none;z-index:30;font-weight:600}
+.toast.on{opacity:1;transform:translateX(-50%)}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}.add{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.add .ac{grid-column:1/-1}}
+@media(max-width:600px){.prices{grid-template-columns:minmax(0,1fr)}.more-in{grid-template-columns:minmax(0,1fr)}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack td:first-child{padding-inline-start:12px}.stack td:first-child::before{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div>
+      <h1>Guldmaskinen</h1>
+      <div class="sub status"><span class="dot" id="dot"></span><span id="stat">Henter priser …</span></div>
+    </div>
+    <div class="ctrls">
+      <div class="seg" role="group" aria-label="Faction">
+        <button data-f="alliance" aria-pressed="true">Alliance</button>
+        <button data-f="horde" aria-pressed="false">Horde</button>
+      </div>
+      <label class="field">Budget <input id="budget" inputmode="decimal" aria-label="Budget i guld"> g</label>
+      <button class="ibtn" id="sync-btn" title="Synkronisér dine køb, så du får push når de skal sælges">Synk fra</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div id="alert"></div>
+  <div class="hero">
+    <div class="card best" id="best"><div class="empty">Henter priser …</div></div>
+    <div class="card sum" id="sum"></div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-t="buy" aria-selected="true">Køb nu<span class="n" id="n-buy">0</span></button>
+    <button role="tab" data-t="time" aria-selected="false">Nat og dag<span class="n" id="n-time">0</span></button>
+    <button role="tab" data-t="mine" aria-selected="false">Mine varer<span class="n" id="n-mine">0</span></button>
+    <button role="tab" data-t="how" aria-selected="false">Sådan bruger du den</button>
+  </div>
+
+  <section class="pane" id="p-buy">
+    <p class="intro">Varer, hvor nogen har sat et par stk billigt op, mens resten af markedet stadig ligger på normalprisen. Køb kun, hvis prisen i spillet stadig er under <b>Køb under</b>. Tryk på en række for at se prisgrafen og hvorfor.</p>
+    <table class="stack"><thead><tr><th>Vare</th><th>Billigst nu</th><th>Køb under</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Profit i alt</th><th>Sikkerhed</th></tr></thead><tbody id="t-buy"></tbody></table>
+  </section>
+
+  <section class="pane" id="p-mine" hidden>
+    <p class="intro">Skriv det ind, når du har købt noget. Så fortæller Guldmaskinen dig, hvornår du skal sælge og til hvilken pris. Med synk slået til får du også en push-besked, når det er tid.</p>
+    <form class="add" id="addf" autocomplete="off">
+      <div class="ac"><label for="a-name">Vare</label><input id="a-name" placeholder="Søg fx Arcanite Bar"><ul id="a-list" hidden></ul></div>
+      <div><label for="a-qty">Antal</label><input id="a-qty" inputmode="numeric" value="1"></div>
+      <div><label for="a-price">Købspris pr. stk</label><input id="a-price" placeholder="fx 3g 30s"></div>
+      <button class="btn pri" type="submit">Tilføj</button>
+    </form>
+    <table class="stack"><thead><tr><th>Vare</th><th>Antal</th><th>Købt for</th><th>Billigst nu</th><th>Post til</th><th>Status</th><th></th></tr></thead><tbody id="t-mine"></tbody></table>
+    <h3 style="font-size:22px;margin:28px 0 10px">Solgte handler</h3>
+    <table class="stack"><thead><tr><th>Vare</th><th>Antal</th><th>Købt</th><th>Solgt</th><th>Profit</th></tr></thead><tbody id="t-closed"></tbody></table>
+  </section>
+
+  <section class="pane" id="p-time" hidden>
+    <p class="intro" id="time-intro"></p>
+    <div class="card" style="margin-bottom:16px"><b>Hele AH'et over døgnet</b> <span class="hint">(dansk tid, 100 = dagens gennemsnit)</span><div class="idx" id="idx"></div><div class="idxl" id="idxl"></div><div class="hint" id="idx-txt"></div></div>
+    <table class="stack"><thead><tr><th>Vare</th><th>Køb kl.</th><th>Køb under</th><th>Sælg kl.</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Holdt</th></tr></thead><tbody id="t-time"></tbody></table>
+  </section>
+
+  <section class="pane" id="p-how" hidden>
+    <div class="guide">
+      <div class="card"><h3>1. Køb</h3><p>Tag et køb fra "Køb nu". Søg varen på AH'et og køb alt, der ligger under <b>Køb under</b>, op til det antal der står. Ligger den over, så lad være. Så har nogen været hurtigere.</p></div>
+      <div class="card"><h3>2. Skriv det ind</h3><p>Tryk "Jeg har købt den" og skriv, hvad du betalte. Nu holder Guldmaskinen øje med varen for dig.</p></div>
+      <div class="card"><h3>3. Sælg</h3><p>Står der <b>SÆLG NU</b>, så post til prisen i "Post til". Står der <b>VENT</b>, så post ikke under din mindstepris. Tryk "Solgt", når pengene er i mailen.</p></div>
+      <div class="card"><h3>Push-beskeder</h3><p>Beskederne kommer i appen <b>ntfy</b>. Guldmaskinen tjekker priserne hvert 20. minut i skyen. Din telefon og computer behøver ikke være tændt. Tryk på en besked for at åbne siden.</p></div>
+      <div class="card"><h3>Nat og dag</h3><p>Nogle varer er fast billigere på bestemte tidspunkter og dyrere senere. Hvert mønster er testet ærligt: for hver dag er tidspunkterne valgt uden at kende den dag, og "Holdt" viser, hvor tit det gav profit efter cut. Du får en push, når billig-tiden starter.</p></div>
+      <div class="card"><h3>Hvorfor så få køb?</h3><p>Priserne opdateres cirka én gang i timen. Guldmaskinen viser kun køb, hvor resten af markedet stadig ligger på normalprisen, prisen har været stabil, og varen sælger hver dag. Et marked, der er ved at falde, bliver sorteret fra. Hellere 3 sikre flips end 30 gæt.</p></div>
+      <div class="card"><h3>Sikkerhed A, B, C</h3><p><b>A</b> er stabil pris med mange salg. <b>B</b> er OK, men tjek grafen. <b>C</b> er kun til dig, der vil tage en chance. Alle tal er efter AH'ets 5 % cut.</p></div>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">Priser: <a href="https://umbralmarket.com/forever">Data by Umbral Market</a>, fra Blizzards AH-data for WoW Forever EU PvP. Opdateres cirka hver time. Ingen garanti: tjek altid prisen i spillet, før du køber.</div></footer>
+
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+  <form class="card" id="dlgf">
+    <h3 id="dlg-t"></h3><div class="hint" id="dlg-h"></div>
+    <label for="dlg-qty">Antal</label><input id="dlg-qty" inputmode="numeric">
+    <label for="dlg-price" id="dlg-pl">Pris pr. stk</label><input id="dlg-price" placeholder="fx 3g 30s">
+    <div class="hint">Skriv fx <b>3g 30s</b>, <b>3.30</b> (3 guld 30 sølv) eller <b>45s</b>.</div>
+    <div class="acts"><button class="btn pri" type="submit">Gem</button><button class="btn" type="button" data-close>Annullér</button></div>
+  </form>
+</div>
+<div class="dlg" id="sdlg" role="dialog" aria-modal="true" aria-labelledby="s-t">
+  <form class="card" id="sf">
+    <h3 id="s-t">Synk dine køb</h3>
+    <div class="hint">Med synk ligger "Mine varer" i din GitHub. Så kan Guldmaskinen sende push, når noget skal sælges, og listen er den samme på alle dine enheder. Nøglen bliver kun gemt på denne enhed.</div>
+    <label for="s-tok">GitHub-nøgle (fine-grained token)</label><input id="s-tok" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    <div class="hint" id="s-st"></div>
+    <div class="acts"><button class="btn pri" type="submit">Gem</button><button class="btn" type="button" id="s-off">Slå synk fra</button><button class="btn" type="button" data-close>Luk</button></div>
+  </form>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const UM='https://umbralmarket.com/api/forever/v1',HOUSE={alliance:110,horde:113,neutral:116},CUT=.05,BWCUT=.15,UNDER=.01;
+const LS={get(k,d){try{const v=localStorage.getItem('gm-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gm-'+k,JSON.stringify(v))}catch(e){}}};
+let ST=null,tab=LS.get('tab','buy'),open=new Set(),faction=LS.get('faction','alliance'),budget=LS.get('budget',1000);
+let H=LS.get('holdings',{open:[],closed:[]}),ADV={};
+
+function coins(c){
+  if(c==null)return '<span class="coins">?</span>';
+  c=Math.round(c);const neg=c<0;c=Math.abs(c);
+  const g=Math.floor(c/10000),s=Math.floor(c%10000/100),cu=c%100,p=[];
+  if(g)p.push(`${g.toLocaleString('da-DK')}<span class="g">g</span>`);
+  if(s||(g&&cu))p.push(`${s}<span class="s">s</span>`);
+  if(cu&&!g)p.push(`${cu}<span class="c">c</span>`);
+  return `<span class="coins">${neg?'−':''}${p.join(' ')||'0<span class="c">c</span>'}</span>`;
+}
+function plain(c){if(c==null)return '?';c=Math.round(c);const g=Math.floor(c/10000),s=Math.floor(c%10000/100),cu=c%100;return [g?g+'g':'',s?s+'s':'',(cu&&!g)?cu+'c':''].filter(Boolean).join(' ')||'0c'}
+function parsePrice(t){
+  t=String(t||'').trim().toLowerCase().replace(',', '.');if(!t)return null;
+  if(/[gsc]/.test(t)){let tot=0,m,ok=false;const re=/(\d+(?:\.\d+)?)\s*([gsc])/g;
+    while((m=re.exec(t))){ok=true;tot+=parseFloat(m[1])*({g:10000,s:100,c:1}[m[2]])}return ok?Math.round(tot):null}
+  const [g,s='0']=t.split('.');if(!/^\d+$/.test(g)||!/^\d*$/.test(s))return null;
+  return parseInt(g,10)*10000+parseInt((s+'00').slice(0,2),10)*100;
+}
+const icon=i=>i?`https://wow.zamimg.com/images/wow/icons/large/${encodeURIComponent(i)}.jpg`:'';
+const link=id=>`https://umbralmarket.com/forever/item/${encodeURIComponent(id)}`;
+const nm=x=>`<div class="nm"><img src="${esc(icon(x.icon))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><a class="q${esc(x.q)}" href="${esc(link(x.id))}" target="_blank" rel="noopener">${esc(x.name)}</a></div>`;
+const num=n=>n>=10?Math.round(n).toLocaleString('da-DK'):String(Math.round(n*10)/10).replace('.',',');
+const ago=ts=>{const m=Math.round((Date.now()/1000-ts)/60);return m<1?'lige nu':m<60?`${m} min siden`:`${Math.floor(m/60)} t ${m%60} min siden`};
+const hm=ts=>new Date(ts*1000).toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'});
+const median=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):null};
+
+function spark(vals,mark){
+  vals=vals||[];const v=vals.map((x,i)=>[i,x]).filter(p=>p[1]);if(v.length<2)return '<div class="hint">For lidt prishistorik til en graf.</div>';
+  const all=v.map(p=>p[1]).concat(mark?[mark]:[]),lo=Math.min(...all),hi=Math.max(...all),W=260,H2=70,P=6;
+  const X=i=>P+i*(W-2*P)/(vals.length-1),Y=y=>H2-P-(y-lo)/((hi-lo)||1)*(H2-2*P);
+  const d=v.map((p,k)=>(k?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
+  const m=mark?`<line x1="${P}" x2="${W-P}" y1="${Y(mark).toFixed(1)}" y2="${Y(mark).toFixed(1)}" stroke="currentColor" stroke-dasharray="4 4" opacity=".45"/>`:'';
+  return `<svg class="spark" viewBox="0 0 ${W} ${H2}" preserveAspectRatio="none" aria-label="Markedspris de sidste dage">${m}<path d="${d}" fill="none" stroke="var(--buy)" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2800)}
+async function copy(t){try{await navigator.clipboard.writeText(t);toast(`"${t}" kopieret, sæt ind i AH-søgningen`)}catch(e){toast('Kunne ikke kopiere')}}
+
+// ---------- råd om varer du har købt (samme regler som sky-jobbet) ----------
+async function advise(h){
+  const where=h.where||faction,house=HOUSE[where],cut=where==='neutral'?BWCUT:CUT;
+  const [it,hi]=await Promise.all([fetch(`${UM}/item/${h.id}?region=eu`).then(r=>r.json()),fetch(`${UM}/history/${h.id}?region=eu&house=${house}&period=30d`).then(r=>r.json())]);
+  const row=(it.prices||[]).find(p=>p.house===house&&!p.bkey),minp=row?row.minp:null,avg=it.tsm&&it.tsm.avg_sale;
+  const n=new Date(),today=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate())/1000;
+  const pts=(hi.points||[]).filter(p=>p[0]<today),mk=pts.slice(-7).map(p=>p[2]).filter(Boolean),l3=pts.slice(-3).map(p=>p[2]).filter(Boolean);
+  let target=null;if(mk.length){target=Math.min(median(mk),l3.length?median(l3):median(mk));if(avg)target=Math.min(target,avg*1.25)}
+  const be=h.price/(1-cut),minOk=be*1.03,spk=pts.slice(-14).map(p=>p[2]);
+  const base={breakeven:Math.round(be),minp,target:target&&Math.round(target),spark:spk};
+  if(!minp){const post=Math.round(target?Math.max(minOk,target):minOk*1.2);return {...base,status:'sell',post,text:`Ingen andre sælger den lige nu. Post til ${plain(post)}.`}}
+  const under=Math.max(1,minp-1);
+  if(under>=minOk){const pr=under*(1-cut)-h.price;return {...base,status:'sell',post:under,text:`Sælg nu. Post til ${plain(under)} (1c under billigste). Profit ca. ${plain(pr)} pr. stk. Er den billigste din egen, så lad den bare ligge.`}}
+  if(target&&target*(1-UNDER)>=minOk){const post=Math.round(target*(1-UNDER));return {...base,status:'wait',post,text:`Markedet er lavt lige nu (${plain(minp)}). Post ikke under ${plain(minOk)}. Vent, eller post til ${plain(post)} og lad den ligge.`}}
+  const loss=h.price-under*(1-cut);return {...base,status:'loss',post:under,text:`Prisen er faldet under din købspris. Vent et par dage, eller sælg til ${plain(under)} og tag et tab på ${plain(loss)} pr. stk.`};
+}
+async function refreshAdvice(){
+  await Promise.all(H.open.map(async h=>{try{const a=await advise(h);const t=(F().timing||[]).find(x=>x.id===h.id),w=t?`kl. ${String(t.sell_from).padStart(2,'0')}–${String(t.sell_to).padStart(2,'0')}`:'';if(t&&a.status==='loss'&&t.sell>=a.breakeven*1.03){a.status='wait';a.post=t.sell;a.text=`Prisen er lav lige nu, men den plejer at stige ${w}. Post til ${plain(t.sell)} ${w}. Sælg ikke under ${plain(a.breakeven*1.03)}.`}else if(t&&a.status!=='loss')a.text+=` Den sælger bedst ${w}.`;ADV[h.uid]=a}catch(e){}}));render();
+}
+
+// ---------- synk via GitHub (valgfrit) ----------
+const repo=()=>{const host=location.hostname;if(!host.endsWith('.github.io'))return null;const r=location.pathname.split('/').filter(Boolean)[0];return r?{owner:host.split('.')[0],repo:r}:null};
+const tok=()=>LS.get('token','');
+async function gh(method,body){
+  const r0=repo();if(!r0||!tok())return null;
+  const url=`https://api.github.com/repos/${r0.owner}/${r0.repo}/contents/holdings.json`;
+  const hd={Authorization:'Bearer '+tok(),Accept:'application/vnd.github+json'};
+  const g=await fetch(url+'?ref=main&t='+Date.now(),{headers:hd,cache:'no-store'});
+  if(g.status===401||g.status===403)throw new Error('nøglen virker ikke');
+  const cur=g.ok?await g.json():null;
+  if(method==='GET')return cur?JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g,''))))):[];
+  const content=btoa(unescape(encodeURIComponent(JSON.stringify(body,null,1))));
+  const p=await fetch(url,{method:'PUT',headers:hd,body:JSON.stringify({message:'Opdater mine varer',content,sha:cur&&cur.sha,branch:'main'})});
+  if(!p.ok)throw new Error('kunne ikke gemme ('+p.status+')');return true;
+}
+async function syncPull(){try{const r=await gh('GET');if(Array.isArray(r)){H.open=r;LS.set('holdings',H)}setSync(true)}catch(e){setSync(false,e.message)}}
+async function saveH(){LS.set('holdings',H);render();if(tok()&&repo()){try{await gh('PUT',H.open);setSync(true)}catch(e){setSync(false,e.message);toast('Synk fejlede: '+e.message)}}refreshAdvice()}
+function setSync(ok,msg){const b=$('#sync-btn');b.textContent=tok()?(ok?'Synk til':'Synk fejl'):'Synk fra';b.title=msg||'';$('#s-st').textContent=tok()?(ok?'Synk virker.':'Fejl: '+(msg||'')):''}
+
+// ---------- data ----------
+async function load(){
+  try{const r=await fetch('state.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;ST=await r.json();render()}
+  catch(e){$('#stat').textContent=ST?'Kunne ikke hente nye priser. Viser de seneste.':'Første priser er på vej. Prøv igen om et par minutter.';$('#dot').classList.add('err')}
+}
+function F(){return ST&&ST.factions&&ST.factions[faction]||{deals:[],timing:[],index:[]}}
+function deals(){const b=budget*10000;return F().deals.map(d=>{const q=Math.min(d.qty_cap,Math.floor(b*.3/d.minp));return {...d,qty:q,total_profit:d.profit*q}}).filter(d=>d.qty>=1)}
+
+function render(){
+  const f=F(),D=deals(),fname=faction==='alliance'?'Alliance':'Horde';
+  $('#dot').classList.toggle('err',!f.updated);
+  $('#stat').textContent=f.updated?`${fname}-AH, EU PvP · priser fra kl. ${hm(f.updated)} (${ago(f.updated)}) · næste ca. kl. ${hm(f.next_scan)}`:'Henter priser …';
+  for(const b of document.querySelectorAll('.seg button'))b.setAttribute('aria-pressed',b.dataset.f===faction);
+  if(document.activeElement!==$('#budget'))$('#budget').value=budget;
+  renderBest(D);renderSum();renderBuy(D);renderMine();renderTime();
+  const sellN=H.open.filter(x=>ADV[x.uid]&&ADV[x.uid].status==='sell').length;
+  $('#n-buy').textContent=D.length;$('#n-buy').classList.toggle('hot',D.length>0);
+  $('#n-mine').textContent=sellN?`${sellN} sælg`:H.open.length;$('#n-mine').classList.toggle('hot',sellN>0);
+  const tn=timing().filter(t=>t.phase==='buy').length;$('#n-time').textContent=tn?`${tn} køb nu`:f.timing.length;$('#n-time').classList.toggle('hot',tn>0);
+}
+function renderBest(D){
+  const d=D[0],f=F();
+  if(!ST){$('#best').innerHTML=`<div class="lbl">Bedste køb lige nu</div><h2 style="font-size:30px;margin:12px 0">Henter priser …</h2>`;return}
+  const tb=timing().find(t=>t.phase==='buy');
+  if(!d&&tb){$('#best').innerHTML=`<div class="lbl">Billig-tid lige nu · holdt ${Math.round(tb.hit*100)}% af dagene</div>
+  <div class="item"><img src="${esc(icon(tb.icon))}" alt="" onerror="this.style.visibility='hidden'"><h2><a class="q${esc(tb.q)}" href="${esc(link(tb.id))}" target="_blank" rel="noopener">${esc(tb.name)}</a></h2></div>
+  <div class="prices"><div class="price go"><span>Køb under (nu til kl. ${hh(tb.buy_to)})</span><b>${coins(tb.buy_under)}</b></div><div class="price"><span>Sælg kl. ${hh(tb.sell_from)}–${hh(tb.sell_to)} for</span><b>${coins(tb.sell)}</b></div><div class="price"><span>Profit på ${tb.qty} stk</span><b>${coins(tb.total_profit)}</b></div></div>
+  <div class="acts"><button class="btn pri" data-tbuy="${tb.id}">Jeg har købt den</button><button class="btn" data-copy="${esc(tb.name)}">Kopiér navn</button></div>`;return}
+  if(!d){$('#best').innerHTML=`<div class="lbl">Bedste køb lige nu</div><h2 style="font-size:30px;margin:12px 0">Ingen sikre køb i denne scanning</h2><p class="empty">Alle billige varer lige nu er i markeder, der er ved at falde, eller for dyre til dit budget. Dem rører vi ikke. Nye priser kommer ca. <b>kl. ${hm(f.next_scan)}</b>, og du får en push-besked, når der er noget. Kig imens under <b>Nat og dag</b>.</p>`;return}
+  $('#best').innerHTML=`<div class="lbl">Bedste køb lige nu · sikkerhed <span class="badge b${esc(d.grade)}">${esc(d.grade)}</span></div>
+  <div class="item"><img src="${esc(icon(d.icon))}" alt="" onerror="this.style.visibility='hidden'"><h2><a class="q${esc(d.q)}" href="${esc(link(d.id))}" target="_blank" rel="noopener">${esc(d.name)}</a></h2></div>
+  <div class="prices"><div class="price go"><span>Køb alt under</span><b>${coins(d.max_buy)}</b></div><div class="price"><span>Sælg for</span><b>${coins(d.sell)}</b></div><div class="price"><span>Profit på ${d.qty} stk</span><b>${coins(d.total_profit)}</b></div></div>
+  <ul class="reasons"><li>Billigst nu: ${coins(d.minp)}</li>${d.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
+  <div class="acts"><button class="btn pri" data-buy="0">Jeg har købt den</button><button class="btn" data-copy="${esc(d.name)}">Kopiér navn</button></div>`;
+}
+function renderSum(){
+  const sell=H.open.filter(x=>ADV[x.uid]&&ADV[x.uid].status==='sell'),inv=H.open.reduce((a,x)=>a+x.qty*x.price,0),real=H.closed.reduce((a,c)=>a+c.profit,0);
+  $('#sum').innerHTML=`<h3>Dine handler</h3>
+  <div class="kpi"><span>Tjent i alt</span><b>${coins(real)}</b></div>
+  <div class="kpi"><span>Klar til salg nu</span><b style="color:${sell.length?'var(--buy)':'inherit'}">${sell.length} ${sell.length===1?'vare':'varer'}</b></div>
+  <div class="kpi"><span>Guld i varer</span><b>${coins(inv)}</b></div>
+  <div class="kpi"><span>Afsluttede handler</span><b>${H.closed.length}</b></div>
+  ${sell.length?`<div class="acts"><button class="btn pri" data-tab="mine">Se hvad du skal sælge</button></div>`:''}`;
+}
+const moreRow=(cols,inner)=>`<tr class="more"><td colspan="${cols}"><div class="more-in">${inner}</div></td></tr>`;
+function renderBuy(D){
+  $('#t-buy').innerHTML=D.length?D.map((d,i)=>`<tr class="row" data-open="b${esc(d.id)}"><td>${nm(d)}</td><td>${coins(d.minp)}</td><td><b>${coins(d.max_buy)}</b></td><td>${coins(d.sell)}</td><td>${coins(d.profit)}</td><td>${d.qty}</td><td><b>${coins(d.total_profit)}</b></td><td><span class="badge b${esc(d.grade)}">${esc(d.grade)}</span></td></tr>`+
+    (open.has('b'+d.id)?moreRow(8,`<div>${spark(d.spark,d.sell)}<div class="hint">Markedspris de sidste 14 dage. Stiplet linje: din salgspris.</div></div><div><ul class="reasons">${d.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}<li>${num(d.listed)} stk på AH i ${esc(d.auctions)} opslag</li></ul><div class="acts"><button class="btn pri sm" data-buy="${i}">Jeg har købt den</button><button class="btn sm" data-copy="${esc(d.name)}">Kopiér navn</button></div></div>`):'')).join('')
+    :`<tr><td colspan="8" class="empty">Ingen sikre køb i denne scanning. Du får en push-besked, når der kommer et.</td></tr>`;
+}
+function renderMine(){
+  const lab={sell:'SÆLG NU',wait:'VENT',loss:'UNDER KØBSPRIS'};
+  $('#t-mine').innerHTML=H.open.length?H.open.map(x=>{const a=ADV[x.uid];return `<tr class="row" data-open="m${esc(x.uid)}"><td>${nm(x)}${x.where==='neutral'?' <span class="hint">Blackwater</span>':''}</td><td>${x.qty}</td><td>${coins(x.price)}</td><td>${a?(a.minp?coins(a.minp):'ingen'):'…'}</td><td><b>${a?coins(a.post):'…'}</b></td><td>${a?`<span class="stamp st-${a.status}">${lab[a.status]}</span>`:'<span class="hint">tjekker …</span>'}</td><td><button class="btn sm" data-sold="${esc(x.uid)}">Solgt</button></td></tr>`+
+    (open.has('m'+x.uid)&&a?moreRow(7,`<div>${spark(a.spark,a.breakeven)}<div class="hint">Stiplet linje: din break-even (${plain(a.breakeven)}).</div></div><div><p class="adv">${esc(a.text)}</p><div class="acts"><button class="btn sm" data-copy="${esc(x.name)}">Kopiér navn</button><button class="btn sm" data-del="${esc(x.uid)}">Slet</button></div></div>`):'')}).join('')
+    :`<tr><td colspan="7" class="empty">Du har ikke skrevet nogen køb ind endnu. Tryk "Jeg har købt den" på et køb, eller søg ovenfor.</td></tr>`;
+  const cl=[...H.closed].reverse().slice(0,50);
+  $('#t-closed').innerHTML=cl.length?cl.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.qty}</td><td>${coins(c.buy)}</td><td>${coins(c.sell)}</td><td style="color:${c.profit>=0?'var(--buy)':'var(--bad)'}"><b>${coins(c.profit)}</b></td></tr>`).join(''):`<tr><td colspan="5" class="empty">Ingen solgte handler endnu.</td></tr>`;
+}
+const inH=(h,from,to)=>from<to?(h>=from&&h<to):(h>=from||h<to);
+const hh=h=>String(h%24).padStart(2,'0');
+function timing(){const b=budget*10000,h=new Date().getHours();return (F().timing||[]).map(t=>{const q=Math.min(t.qty_cap,Math.floor(b*.3/t.buy_under));return {...t,qty:q,total_profit:t.profit*q,phase:inH(h,t.buy_from,t.buy_to)?'buy':inH(h,t.sell_from,t.sell_to)?'sell':null}}).filter(t=>t.qty>=1)}
+function renderTime(){
+  const T=timing(),idx=F().index||[],h=new Date().getHours();
+  $('#time-intro').textContent=T.length?'Varer med et fast mønster: billigere på ét tidspunkt, dyrere på et andet. Køb i det grønne tidsrum, sælg i det gule. Tidspunkterne er dansk tid.':'Ingen varer med et sikkert døgnmønster lige nu.';
+  if(idx.length===24){const lo=Math.min(...idx),hi=Math.max(...idx),loH=idx.indexOf(lo),hiH=idx.indexOf(hi);
+    $('#idx').innerHTML=idx.map((v,i)=>`<div class="${i===h?'now ':''}${v<=lo+(hi-lo)*.25?'lo':v>=hi-(hi-lo)*.25?'hi':''}" style="height:${Math.max(6,(v-lo)/((hi-lo)||1)*100)}%" title="kl. ${hh(i)}: ${Math.round(v*1000)/10}"></div>`).join('');
+    $('#idxl').innerHTML=idx.map((v,i)=>`<span>${i%3===0?hh(i):''}</span>`).join('');
+    $('#idx-txt').textContent=`Billigst omkring kl. ${hh(loH)}, dyrest omkring kl. ${hh(hiH)}. Forskellen er kun ${(Math.round((hi/lo-1)*1000)/10).toString().replace('.',',')} %, mindre end AH'ets 5 % cut. Derfor kan det ikke betale sig at købe alt om natten. Det er kun varerne herunder, der svinger nok.`}
+  $('#t-time').innerHTML=T.length?T.map((t,i)=>`<tr><td>${nm(t)}${t.phase?`<span class="nowtag ${t.phase}">${t.phase==='buy'?'KØB-TID NU':'SÆLG-TID NU'}</span>`:''}</td><td>kl. ${hh(t.buy_from)}–${hh(t.buy_to)}</td><td><b>${coins(t.buy_under)}</b></td><td>kl. ${hh(t.sell_from)}–${hh(t.sell_to)}</td><td>${coins(t.sell)}</td><td>${coins(t.profit)}</td><td>${t.qty}</td><td><span class="badge b${esc(t.grade)}">${Math.round(t.hit*100)}%</span> <span class="hint">${t.days} dage</span> <button class="btn sm" data-tbuy="${t.id}">Købt</button></td></tr>`).join('')
+    :`<tr><td colspan="8" class="empty">Der skal mindst 4 dages timepriser til. Kig igen senere.</td></tr>`;
+}
+function setTab(t){tab=t;LS.set('tab',t);
+  for(const b of document.querySelectorAll('.tabs button'))b.setAttribute('aria-selected',b.dataset.t===t);
+  for(const p of document.querySelectorAll('.pane'))p.hidden=p.id!=='p-'+t;}
+
+// ---------- dialoger ----------
+let dlgDo=null;
+function dialog(title,hint,qty,price,label,fn){$('#dlg-t').textContent=title;$('#dlg-h').textContent=hint;$('#dlg-qty').value=qty;$('#dlg-price').value=price;$('#dlg-pl').textContent=label;dlgDo=fn;$('#dlg').classList.add('open');$('#dlg-price').focus()}
+const closeDlg=()=>{for(const d of document.querySelectorAll('.dlg'))d.classList.remove('open');dlgDo=null};
+for(const d of document.querySelectorAll('.dlg'))d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-close]'))closeDlg()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDlg()});
+$('#dlgf').addEventListener('submit',e=>{e.preventDefault();const q=parseInt($('#dlg-qty').value,10),p=parsePrice($('#dlg-price').value);
+  if(!(q>0)||p==null){toast('Tjek antal og pris');return}const fn=dlgDo;closeDlg();fn(q,p)});
+const uid=()=>Math.random().toString(36).slice(2,12);
+function addHolding(x,q,p){H.open.push({uid:uid(),id:x.id,name:x.name,qty:q,price:p,icon:x.icon,q:x.q,where:faction,bought:Math.floor(Date.now()/1000)});saveH();setTab('mine');toast('Gemt. Guldmaskinen holder øje med den')}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,tr.row');if(!t||t.closest('.dlg'))return;
+  if(t.dataset.copy!=null){e.stopPropagation();return copy(t.dataset.copy)}
+  if(t.dataset.tab)return setTab(t.dataset.tab);
+  if(t.dataset.buy!=null){const d=deals()[+t.dataset.buy];if(!d)return;
+    return dialog(`Køb af ${d.name}`,`Skriv hvad du faktisk betalte. Maks ${plain(d.max_buy)} pr. stk.`,d.qty,plain(d.minp),'Købspris pr. stk',(q,p)=>addHolding(d,q,p))}
+  if(t.dataset.tbuy){const d=timing().find(x=>String(x.id)===t.dataset.tbuy);if(!d)return;
+    return dialog(`Køb af ${d.name}`,`Skriv hvad du faktisk betalte. Maks ${plain(d.buy_under)} pr. stk.`,d.qty,plain(d.buy_under),'Købspris pr. stk',(q,p)=>addHolding(d,q,p))}
+  if(t.dataset.sold){const x=H.open.find(h=>h.uid===t.dataset.sold),a=ADV[x.uid];
+    return dialog(`Solgt: ${x.name}`,'Hvor mange solgte du, og til hvad pr. stk (før AH-cut)?',x.qty,a?plain(a.post):'','Salgspris pr. stk',(q,p)=>{
+      q=Math.min(q,x.qty);const cut=x.where==='neutral'?BWCUT:CUT;H.closed.push({name:x.name,id:x.id,qty:q,buy:x.price,sell:p,profit:Math.round(q*(p*(1-cut)-x.price)),at:Math.floor(Date.now()/1000)});
+      x.qty-=q;if(x.qty<=0)H.open=H.open.filter(h=>h!==x);saveH();toast('Godt handlet')})}
+  if(t.dataset.del){H.open=H.open.filter(h=>h.uid!==t.dataset.del);saveH();return toast('Slettet')}
+  if(t.dataset.f){faction=t.dataset.f;LS.set('faction',faction);render();return refreshAdvice()}
+  if(t.id==='sync-btn'){$('#s-tok').value='';$('#s-tok').placeholder=tok()?'Nøgle gemt (skriv en ny for at skifte)':'github_pat_…';setSync(true);if(!repo())$('#s-st').textContent='Synk virker kun på din GitHub-side.';$('#sdlg').classList.add('open');return}
+  if(t.closest('.tabs'))return setTab(t.dataset.t);
+  if(t.matches('tr.row')&&!e.target.closest('a')){const k=t.dataset.open;open.has(k)?open.delete(k):open.add(k);render()}
+});
+$('#sf').addEventListener('submit',async e=>{e.preventDefault();const v=$('#s-tok').value.trim();if(v)LS.set('token',v);
+  if(!tok())return closeDlg();$('#s-st').textContent='Tjekker …';
+  try{const remote=await gh('GET');if(Array.isArray(remote)&&remote.length===0&&H.open.length)await gh('PUT',H.open);else if(Array.isArray(remote)){H.open=remote;LS.set('holdings',H)}setSync(true);toast('Synk slået til');closeDlg();refreshAdvice()}
+  catch(err){setSync(false,err.message)}});
+$('#s-off').addEventListener('click',()=>{LS.set('token','');setSync(true);toast('Synk slået fra');closeDlg()});
+let bt;$('#budget').addEventListener('input',e=>{clearTimeout(bt);bt=setTimeout(()=>{const v=parseFloat(String(e.target.value).replace(',','.'));if(v>0){budget=v;LS.set('budget',v);render()}},500)});
+
+// ---------- søg vare jeg har ----------
+let pick=null,st,lastR=[];
+$('#a-name').addEventListener('input',e=>{pick=null;clearTimeout(st);const q=e.target.value.trim();if(q.length<2){$('#a-list').hidden=true;return}
+  st=setTimeout(async()=>{try{const r=await fetch(`${UM}/search?q=${encodeURIComponent(q)}&limit=12`).then(r=>r.json());lastR=r.items||[];
+    $('#a-list').innerHTML=lastR.length?lastR.map((x,i)=>`<li><button type="button" data-pick="${i}"><span class="q${esc(x.q)}">${esc(x.name)}</span></button></li>`).join(''):'<li class="empty" style="padding:8px 10px">Ingen varer fundet på AH</li>';
+    $('#a-list').hidden=false}catch(err){}},300)});
+$('#a-list').addEventListener('click',e=>{const b=e.target.closest('[data-pick]');if(!b)return;e.stopPropagation();pick=lastR[+b.dataset.pick];$('#a-name').value=pick.name;$('#a-list').hidden=true;$('#a-price').focus()});
+document.addEventListener('click',e=>{if(!e.target.closest('.ac'))$('#a-list').hidden=true});
+$('#addf').addEventListener('submit',e=>{e.preventDefault();if(!pick){toast('Vælg varen fra listen');return}
+  const q=parseInt($('#a-qty').value,10),p=parsePrice($('#a-price').value);if(!(q>0)||p==null){toast('Tjek antal og pris');return}
+  addHolding(pick,q,p);pick=null;e.target.reset();$('#a-qty').value=1});
+
+setTab(tab);setSync(true);render();
+(async()=>{await load();if(tok()&&repo())await syncPull();refreshAdvice()})();
+setInterval(load,60000);setInterval(refreshAdvice,10*60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();refreshAdvice()}});
+}
+</script>
+</body>
+</html>

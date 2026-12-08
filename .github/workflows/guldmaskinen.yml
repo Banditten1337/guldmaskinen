@@ -1,0 +1,59 @@
+name: Guldmaskinen
+
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"   # hvert 20. minut (GitHub kan forsinke lidt)
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: guldmaskinen
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: gm-${{ github.run_id }}
+          restore-keys: gm-
+
+      - name: Hent priser, find flips, send push
+        id: build
+        run: python3 build.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .cache
+          key: gm-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v5
+        if: steps.build.outputs.deploy == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.build.outputs.deploy == 'true'
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+        if: steps.build.outputs.deploy == 'true'
