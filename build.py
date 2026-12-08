@@ -24,7 +24,7 @@ UA = "Guldmaskinen/1.0 (personal AH dashboard)"
 HOUSES = {"alliance": 110, "horde": 113}  # EU PvP (sæt A)
 TZ = ZoneInfo("Europe/Copenhagen")
 KEEP_HOURS = 14 * 24
-SEED_ITEMS = 120
+SEED_ITEMS = 320
 os.makedirs(CACHE, exist_ok=True)
 os.makedirs(SITE, exist_ok=True)
 
@@ -123,7 +123,10 @@ def store_seed(data, items, house):
     liquid = [it for it in items.values() if (it["sold_per_day"] or 0) >= 20 and (it["mkt"] or 0) >= 500]
     liquid.sort(key=lambda it: -(it["sold_per_day"] * it["mkt"]))
     n = 0
+    week = int(time.time()) - 6 * 86400
     for it in liquid[:SEED_ITEMS]:
+        if any(t < week for t in data.get(str(it["id"]), {})):
+            continue  # har allerede en uges historik
         try:
             h = get_json("/history/%d?region=eu&house=%d&period=7d" % (it["id"], house), tries=2)
         except Exception:
@@ -177,16 +180,16 @@ def main():
             items = E._rows(items_payload)
             H[f] = {"items": items, "past": E._past_days(hist, today), "today": E.today_values(hist, today)}
             store = store_load(f)
-            if f == faction and not prev.get("seeded_" + f):
+            if f == faction and not prev.get("seeded2_" + f):
                 store_seed(store, items, hid)
-                prev["seeded_" + f] = True
+                prev["seeded2_" + f] = True
             store_add_scan(store, items_payload, items)
             store_obj = store_save(f, store)
             timing, index = E.find_timing(items, store_obj, TZ)
             out["factions"][f] = {
                 "updated": items_payload.get("ts"), "scanned": items_payload.get("scanned"),
                 "next_scan": (items_payload.get("ts") or 0) + 3600 + 25 * 60,
-                "deals": E.find_deals(items, H[f]["past"], None, today=H[f]["today"])[:60],
+                "dips": E.find_dips(items, store_obj)[:60],
                 "timing": timing[:40], "index": index,
                 "hours_tracked": len(store_obj["ts"]),
             }
@@ -194,21 +197,47 @@ def main():
         save(os.path.join(SITE, "state.json"), out)
         save(os.path.join(CACHE, "state.json"), out)
 
-        # nye køb
-        for d in out["factions"][faction]["deals"]:
-            share = 0.5 if d["grade"] == "A" and d["spd"] >= 100 else 0.3
-            qty = min(d["qty_cap"], int((budget * share) // d["minp"]))
-            if qty < 1 or d["grade"] == "C" or d["profit"] * qty < min_total:
+        # dyk-køb: prisen er nede i bunden af sit normale niveau
+        items_f = H[faction]["items"]
+        open_dips = prev.get("open_dips", {})
+        for d in out["factions"][faction]["dips"]:
+            if not d["in_dip"] or str(d["id"]) in open_dips:
                 continue
-            key = "deal:%s:%d" % (d["id"], d["minp"] // 100)
-            if key not in seen:
-                seen[key] = now
-                hrs = E.sell_hours(d["ahead"], qty, d["spd"])
-                alerts.append(("Køb nu: %s" % d["name"],
-                               "1) Køb op til %d stk under %s nu. 2) Post med det samme til %s. 3) Forventet solgt %s. Ca. +%s i alt (sikkerhed %s)." % (
-                                   qty, E.gsc(d["max_buy"]), E.gsc(d["sell"]), E.fmt_hours(hrs),
-                                   E.gsc(d["profit"] * qty), d["grade"]),
-                               ["moneybag"]))
+            share = 0.5 if d["spd"] >= 100 else 0.3
+            qty = min(d["qty_cap"], int((budget * share) // d["buy_under"]))
+            if qty < 1 or d["profit"] * qty < min_total:
+                continue
+            key = "dip:%s" % d["id"]
+            if key in seen:
+                continue  # højst ét køb-signal pr. vare pr. døgn
+            seen[key] = now
+            open_dips[str(d["id"])] = {"name": d["name"], "buy": d["buy_under"], "sell": d["sell"],
+                                       "min_sell": d["min_sell"], "hours": d["hours"], "qty": qty, "t": now}
+            alerts.append(("Dyk: %s" % d["name"],
+                           "1) Køb op til %d stk under %s nu. 2) Post til %s, når prisen er tilbage (typisk inden ca. %s). Jeg giver besked, så snart den er det. 3) Ca. +%s i alt. Kom tilbage %d af %d gange i testen." % (
+                               qty, E.gsc(d["buy_under"]), E.gsc(d["sell"]), E.fmt_hours(max(d["hours"], 1)),
+                               E.gsc(d["profit"] * qty), round(d["success"] * d["n"]), d["n"]),
+                           ["chart_with_downwards_trend"]))
+        # salgsvagt: prisen er tilbage (måske før tid), eller den kom ikke tilbage
+        for sid, o in list(open_dips.items()):
+            it = items_f.get(int(sid))
+            age = (now - o["t"]) / 3600
+            if it and it["minp"] and now - o["t"] > 1800 and it["minp"] >= o["sell"]:
+                post = max(o["sell"], int(it["minp"] * (1 - E.UNDERCUT)))
+                early = age < o["hours"] * 0.8
+                alerts.append(("Sælg nu: %s" % o["name"],
+                               "Prisen er tilbage%s: billigste er %s. Har du købt %s, så post dem til %s nu. Ca. +%s pr. stk efter cut." % (
+                                   " før forventet" if early else "", E.gsc(it["minp"]),
+                                   o["name"], E.gsc(post), E.gsc(post * (1 - E.FACTION_CUT) - o["buy"])),
+                               ["chart_with_upwards_trend"]))
+                del open_dips[sid]
+            elif age > 40:
+                alerts.append(("%s er ikke kommet tilbage" % o["name"],
+                               "Prisen er stadig under målet efter %d timer. Post til %s og lad dem stå, eller vent. Sælg ikke under %s, så taber du." % (
+                                   age, E.gsc(o["sell"]), E.gsc(o["min_sell"])),
+                               ["hourglass"]))
+                del open_dips[sid]
+        prev["open_dips"] = open_dips
         # varer du har, der skal sælges
         for h in holdings:
             try:
@@ -253,17 +282,29 @@ def main():
     if first_run:
         f0 = (out.get("factions") or {}).get(faction) or {}
         push(topic, "Guldmaskinen er klar",
-             "Du får besked her, når der er et sikkert køb, når billig-tiden starter for en vare, eller når noget du har købt skal sælges. Lige nu: %d køb og %d nat/dag-varer." % (
-                 len(f0.get("deals", [])), len(f0.get("timing", []))),
+             "Du får besked her, når en vare dykker under sit købsniveau, og igen når prisen er tilbage, så du kan sælge. Lige nu: %d dyk-varer overvåges." % (
+                 len(f0.get("dips", []))),
              site_url, tags=["white_check_mark"])
-    elif len(alerts) > 3:
-        push(topic, "AH: %d nye muligheder" % len(alerts), " · ".join(a[0] for a in alerts[:8]), site_url,
-             priority=4, tags=["moneybag"])
     else:
-        for t, m, tags in alerts:
-            push(topic, t, m, site_url, priority=4, tags=tags)
+        if not prev.get("announced_dips"):
+            f0 = (out.get("factions") or {}).get(faction) or {}
+            push(topic, "Ny strategi: dyk-køb",
+                 "Nu får du kun besked, når en vare dykker under sit normale niveau (køb), og igen når prisen er tilbage (sælg), også hvis det sker før tid. %d varer overvåges lige nu." % len(f0.get("dips", [])),
+                 site_url, tags=["chart_with_downwards_trend"])
+        sells = [a for a in alerts if a[0].startswith("Sælg nu")]
+        rest = [a for a in alerts if not a[0].startswith("Sælg nu")]
+        for t, m, tags in sells:  # sælg-beskeder kommer altid enkeltvis
+            push(topic, t, m, site_url, priority=5, tags=tags)
+        if len(rest) > 3:
+            push(topic, "AH: %d nye muligheder" % len(rest), " · ".join(a[0] for a in rest[:8]), site_url,
+                 priority=4, tags=["moneybag"])
+        else:
+            for t, m, tags in rest:
+                push(topic, t, m, site_url, priority=4, tags=tags)
 
     save(os.path.join(CACHE, "notified.json"), seen)
+    if not first_run:
+        prev["announced_dips"] = True
     prev.update({"scanned": scanned, "holdings": hold_hash, "code": code_hash})
     save(os.path.join(CACHE, "last.json"), prev)
     print("Færdig. Ny data: %s. Push: %d." % (fresh, 1 if first_run else len(alerts)))
