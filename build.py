@@ -143,6 +143,7 @@ def main():
     cfg = load(os.path.join(HERE, "config.json"), {})
     faction = cfg.get("faction", "alliance")
     budget = float(cfg.get("budget_g", 1000)) * 10000
+    min_total = float(cfg.get("min_total_g", 10)) * 10000
     holdings = load(os.path.join(HERE, "holdings.json"), [])
     if not isinstance(holdings, list):
         holdings = []
@@ -195,8 +196,9 @@ def main():
 
         # nye køb
         for d in out["factions"][faction]["deals"]:
-            qty = min(d["qty_cap"], int((budget * 0.30) // d["minp"]))
-            if qty < 1 or d["grade"] == "C" or d["profit"] * qty < 5000:
+            share = 0.5 if d["grade"] == "A" and d["spd"] >= 100 else 0.3
+            qty = min(d["qty_cap"], int((budget * share) // d["minp"]))
+            if qty < 1 or d["grade"] == "C" or d["profit"] * qty < min_total:
                 continue
             key = "deal:%s:%d" % (d["id"], d["minp"] // 100)
             if key not in seen:
@@ -227,10 +229,11 @@ def main():
     timing = ((out.get("factions") or {}).get(faction) or {}).get("timing", [])
     n_time = 0
     for t in timing:
-        if t["grade"] == "C" or local.hour != t["buy_from"] or n_time >= 3:
+        if t["grade"] != "A" or local.hour != t["buy_from"] or n_time >= 3:
             continue
-        qty = min(t["qty_cap"], int((budget * 0.30) // max(t["buy_under"], 1)))
-        if qty < 1:
+        share = 0.5 if t["spd"] >= 100 else 0.3
+        qty = min(t["qty_cap"], int((budget * share) // max(t["buy_under"], 1)))
+        if qty < 1 or t["profit"] * qty < min_total:
             continue
         key = "time:%s:%s" % (t["id"], local.date().isoformat())
         if key in seen:
@@ -238,9 +241,9 @@ def main():
         seen[key] = now
         n_time += 1
         alerts.append(("Billig-tid: %s" % t["name"],
-                       "Køb op til %d stk under %s nu (kl. %s–%s). Sælg kl. %s–%s for %s. Mønstret holdt %d%% af dagene." % (
+                       "Køb op til %d stk under %s nu (kl. %s–%s). Sælg kl. %s–%s for %s. Ca. +%s i alt. Holdt %d%% af dagene." % (
                            qty, E.gsc(t["buy_under"]), hh(t["buy_from"]), hh(t["buy_to"]), hh(t["sell_from"]),
-                           hh(t["sell_to"]), E.gsc(t["sell"]), round(t["hit"] * 100)),
+                           hh(t["sell_to"]), E.gsc(t["sell"]), E.gsc(t["profit"] * qty), round(t["hit"] * 100)),
                        ["crescent_moon"]))
 
     if first_run:

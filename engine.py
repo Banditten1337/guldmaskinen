@@ -14,7 +14,7 @@ UNDERCUT = 0.01         # sælg 1 % under målprisen, så du er billigst
 # Grænser for et "sikkert" flip. Strammere = færre men mere sikre handler.
 RULES = {
     "min_discount": 0.22,     # mindst 22 % under normalprisen
-    "min_roi": 0.15,          # mindst 15 % afkast efter AH-cut
+    "min_roi": 0.20,          # mindst 20 % afkast efter AH-cut
     "min_profit": 300,        # mindst 3 sølv profit pr. stk
     "min_sold_per_day": 1.0,  # der skal sælges mindst 1 stk om dagen
     "min_sale_rate": 0.10,    # TSM: mindst 10 % chance for at en opslået auktion sælger
@@ -308,8 +308,8 @@ def _fmt_num(x):
 
 TIMING_RULES = {
     "min_days": 4,          # mindst 4 hele dage med timedata
-    "min_hit": 0.65,        # mønsteret skal have givet profit (efter cut) mindst 65 % af dagene
-    "min_roi": 0.06,        # mindst 6 % afkast efter AH-cut
+    "min_hit": 0.75,        # mønsteret skal have givet profit (efter cut) mindst 75 % af dagene
+    "min_roi": 0.10,        # mindst 10 % afkast efter AH-cut
     "min_profit": 200,      # mindst 2 sølv pr. stk
     "min_sold_per_day": 20, # skal sælge meget, så du kan nå at sælge i den dyre periode
     "window": 3,            # køb- og salgsvinduer på 3 timer
