@@ -663,6 +663,8 @@ def find_dips(items, store, tz=None, cut=FACTION_CUT, rules=DIP_RULES, budget=20
             "low": round(min(bt["lows"])), "high": round(max(bt["highs"])),
             "lows": [round(x) for x in bt["lows"]], "highs": [round(x) for x in bt["highs"]],
             "spark": [v for t, v in sm if t > now - 72 * 3600][::2],
+            # rå timepriser de sidste 36 timer, så du kan følge prisen time for time
+            "h36": [[t, v] for t, v in zip(ts_list, vals) if v and t > now - 36 * 3600],
             "buy_from": b0, "buy_to": (b0 + rules["win_h"]) % 24, "buy_share": round(b_share, 2),
             "sell_from": s0, "sell_to": (s0 + rules["win_h"]) % 24, "sell_share": round(s_share, 2),
             "rhythm": b_share >= rules["min_rhythm"] and s_share >= rules["min_rhythm"] and b0 != s0,

@@ -86,6 +86,17 @@ button,input{font:inherit}
 .nowtag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;background:var(--buy);color:light-dark(#fff,#062014)}
 .nowtag.sell{background:var(--wait)}
 .top3{display:grid;gap:16px;margin-top:10px}
+.now{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px;align-items:center;background:var(--chip);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.now .big>span{display:block;font-size:13px;color:var(--mute);font-weight:600}
+.now .big b{display:block;font-size:clamp(26px,3vw,34px);font-weight:700;white-space:nowrap}
+.now small{display:block;font-size:13px;color:var(--mute);margin-top:2px}
+.chg.up{color:var(--buy)}.chg.down{color:var(--bad)}
+.prog .bar{position:relative;height:10px;border-radius:999px;background:linear-gradient(90deg,var(--buy),light-dark(#d9c27a,#7a6a2c) 50%,var(--wait));margin:22px 0 6px}
+.prog .mk{position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:var(--panel);border:3px solid var(--ink);transform:translate(-50%,-50%)}
+.prog .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.prog .st{font-weight:700;font-size:14px}
+.hc{width:100%;height:130px;display:block;overflow:visible}.hc text{font-size:10px;fill:var(--mute)}
+@media(max-width:600px){.now{grid-template-columns:minmax(0,1fr)}}
 .pick.first{border:2px solid var(--buy)}
 .pick .lbl .rank{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--chip);color:var(--ink);font-weight:700;margin-right:6px}
 .pick.first .lbl .rank{background:var(--buy);color:light-dark(#fff,#062014)}
@@ -351,6 +362,28 @@ function render(){
   const sellN=H.open.filter(x=>ADV[x.uid]&&ADV[x.uid].status==='sell').length;
   $('#n-mine').textContent=sellN?`${sellN} sælg`:H.open.length;$('#n-mine').classList.toggle('hot',sellN>0);
 }
+let LIVE={};
+async function fetchLive(){const T=F().top||[],house=HOUSE[faction];if(!T.length)return;
+  await Promise.all(T.map(async d=>{try{const it=await fetch(`${UM}/item/${d.id}?region=eu`).then(r=>r.json());const row=(it.prices||[]).find(p=>p.house===house&&!p.bkey);if(row)LIVE[d.id]={minp:row.minp,mkt:row.mkt,ts:row.ts}}catch(e){}}));renderTop()}
+const chg=(a,b)=>{if(!a||!b)return '';const v=a/b-1,cl=v>0.004?'up':v<-0.004?'down':'';return `<span class="chg ${cl}">${v>0.004?'▲':v<-0.004?'▼':'■'} ${Math.abs(Math.round(v*100))} %</span>`};
+function hourChart(h,buy,sell,cur){
+  h=(h||[]).filter(p=>p[1]);if(h.length<2)return '<div class="hint">For lidt timedata endnu.</div>';
+  const W=320,H2=130,PL=4,PR=4,PT=8,PB=18,srt=h.map(p=>p[1]).sort((a,b)=>a-b),p90=srt[Math.floor(srt.length*.9)],vals=h.map(p=>p[1]).concat([buy,sell,cur].filter(Boolean)),lo=Math.min(...vals)*.98,hi=Math.max(sell,buy,p90,cur||0)*1.08;
+  const t0=h[0][0],t1=Math.max(h[h.length-1][0],t0+1),X=t=>PL+(t-t0)/(t1-t0)*(W-PL-PR),Y=v=>PT+(1-(Math.min(v,hi)-lo)/((hi-lo)||1))*(H2-PT-PB);
+  const path=h.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
+  const ln=(v,dash,col,lab)=>`<line x1="${PL}" x2="${W-PR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${col}" stroke-dasharray="${dash}" opacity=".8"/><text x="${PL+2}" y="${(Y(v)-3).toFixed(1)}" text-anchor="start">${lab}</text>`;
+  const ticks=h.filter(p=>new Date(p[0]*1000).getHours()%6===0).map(p=>`<text x="${X(p[0]).toFixed(1)}" y="${H2-4}" text-anchor="middle">${hh(new Date(p[0]*1000).getHours())}</text>`).join('');
+  const last=h[h.length-1];
+  return `<svg class="hc" viewBox="0 0 ${W} ${H2}" preserveAspectRatio="none" aria-label="Pris time for time">${ln(buy,'2 4','var(--buy)','køb under')}${ln(sell,'5 4','var(--wait)','sælg for')}<path d="${path}" fill="none" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="4" fill="var(--ink)"/>${ticks}</svg>`;
+}
+function nowBox(d){
+  const L=LIVE[d.id],cur=L&&L.minp||d.minp,ts=L&&L.ts||F().updated,h=(d.h36||[]).filter(p=>p[1]),last=h.length?h[h.length-1]:null;
+  const m1=h.length>1?h[h.length-2][1]:null,w24=last?h.filter(p=>p[0]>last[0]-24*3600).map(p=>p[1]).sort((a,b)=>a-b):[],m24=w24.length?w24[Math.floor(w24.length/2)]:null,mNow=L&&L.mkt||(last&&last[1]);
+  const pos=(cur-d.buy_under)/((d.sell-d.buy_under)||1),pc=Math.max(0,Math.min(1,pos));
+  const st=cur<=d.buy_under?'<span class="st" style="color:var(--buy)">Under købsprisen: køb nu</span>':cur>=d.sell?'<span class="st" style="color:var(--wait)">Over salgsprisen: godt at sælge, for dyrt at købe</span>':`<span class="st">${Math.round(pc*100)} % af vejen fra køb til salg</span>`;
+  return `<div class="now"><div class="big"><span>Billigste på AH nu</span><b>${coins(cur)}</b><small>${chg(mNow,m1)} på 1 time · ${chg(mNow,m24)} mod døgnets normale pris</small><small>Opdateret kl. ${hm(ts)}. Ny pris ca. hver time.</small></div>
+  <div class="prog">${st}<div class="bar"><span class="mk" style="left:${(pc*100).toFixed(1)}%"></span></div><div class="ends"><span>Køb ${plain(d.buy_under)}</span><span>Sælg ${plain(d.sell)}</span></div></div></div>`;
+}
 function pickQty(d){const q=Math.min(d.qty_cap,Math.floor(budget*10000*.6/d.buy_under));return d.event?Math.floor(q/2):q}
 function renderTop(){
   const f=F(),T=f.top||[];
@@ -359,16 +392,17 @@ function renderTop(){
   if(!T.length){$('#top3').innerHTML=`<div class="card"><h3>Ingen sikre varer lige nu</h3><p class="empty">Ingen varer består testen i dag. Hellere ingen handel end en dårlig. Nye priser kommer ca. kl. ${hm(f.next_scan)}.</p></div>`;return}
   $('#top3').innerHTML=T.map((d,i)=>{const q=pickQty(d),buyAt=d.in_dip?new Date():nextAt(d.buy_from),sellAt=nextAt(d.sell_from,buyAt.getTime()+2*3600e3);
     return `<article class="card best pick${i===0?' first':''}">
-    <div class="lbl"><span class="rank">${i===0?'#1 · Mit bud':'#'+(i+1)}</span>${d.in_dip?'<span class="nowtag">KØB NU</span>':`<span class="hint">Nu ${plain(d.mkt)}</span>`}</div>
+    <div class="lbl"><span class="rank">${i===0?'#1 · Mit bud':'#'+(i+1)}</span>${d.in_dip||(LIVE[d.id]&&LIVE[d.id].minp<=d.buy_under)?'<span class="nowtag">KØB NU</span>':`<span class="hint">${(LIVE[d.id]&&LIVE[d.id].minp||d.minp)<=d.buy_under?'':'Venter på dyk'}</span>`}</div>
     <div class="item"><img src="${esc(icon(d.icon))}" alt="" onerror="this.style.visibility='hidden'"><h2><a class="q${esc(d.q)}" href="${esc(link(d.id))}" target="_blank" rel="noopener">${esc(d.name)}</a></h2></div>
+    ${nowBox(d)}
     <div class="prices"><div class="price go"><span>Køb under</span><b>${coins(d.buy_under)}</b></div><div class="price"><span>Sælg for</span><b>${coins(d.sell)}</b></div><div class="price"><span>Profit på ${q} stk</span><b>${coins(d.profit*q)}</b></div></div>
     ${planHtml([
       [d.in_dip?`Køb nu: under ${plain(d.buy_under)}, op til ${q} stk`:`Køb ${dayWord(buyAt)} kl. ${hh(d.buy_from)}–${hh(d.buy_to)}: under ${plain(d.buy_under)}, op til ${q} stk`,
-       d.in_dip?`Prisen er nede nu (${plain(d.mkt)}). Tag de billigste først, og stop ved ${plain(d.buy_under)}.`:`Den plejer at være billigst i det tidsrum (${Math.round(d.buy_share*100)} % af dagene). Du får en "Køb nu"-besked, når prisen er under ${plain(d.buy_under)}. Lige nu er den ${plain(d.mkt)}.`],
+       d.in_dip?`Prisen er nede nu (${plain(LIVE[d.id]&&LIVE[d.id].minp||d.minp)}). Tag de billigste først, og stop ved ${plain(d.buy_under)}.`:`Den plejer at være billigst i det tidsrum (${Math.round(d.buy_share*100)} % af dagene). Du får en "Køb nu"-besked, når prisen er under ${plain(d.buy_under)}. Lige nu er den ${plain(LIVE[d.id]&&LIVE[d.id].minp||d.minp)}.`],
       [`Sælg ${dayWord(sellAt)} kl. ${hh(d.sell_from)}–${hh(d.sell_to)} for ${plain(d.sell)}`,`Den plejer at toppe i det tidsrum (${Math.round(d.sell_share*100)} % af dagene). Du får "Sælg nu", så snart prisen er der, også før tid. Sælg aldrig under ${plain(d.min_sell)}.`],
       [`Ca. +${plain(d.profit*q)} (${pct(d.roi)} pr. stk)`,`Testet ærligt: solgt i toppen ${Math.round(d.success*d.n)} af ${d.n} gange, ${pct(d.exp)} i snit efter cut, værst ${pct(d.worst_ret)}. Der sælges ca. ${num(d.spd)} om dagen.${d.event?' Halv mængde på grund af begivenheden øverst.':''}`]])}
     ${(d.risk||[]).length?`<div class="warnbox">${d.risk.map(w=>`<p>⚠ ${esc(w)}</p>`).join('')}</div>`:''}
-    <div style="margin-top:16px">${spark(d.spark,[d.buy_under,d.sell])}<div class="hint">Pris de sidste 3 døgn (uden sweeps). Prikket: køb under. Stiplet: sælg for.</div></div>
+    <div style="margin-top:16px"><b style="font-size:14px">Pris time for time, sidste 36 timer</b>${hourChart(d.h36,d.buy_under,d.sell,LIVE[d.id]&&LIVE[d.id].mkt)}<div class="hint">Markedspris (snit af de billigste) hver time. Tal i bunden er klokkeslæt. Korte spidser over toppen er klippet af.</div></div>
     <div class="acts"><button class="btn pri" data-buy="${d.id}">Jeg har købt den</button><button class="btn" data-copy="${esc(d.name)}">Kopiér navn</button></div>
     </article>`}).join('');
 }
@@ -421,7 +455,7 @@ document.addEventListener('click',e=>{
       q=Math.min(q,x.qty);const cut=x.where==='neutral'?BWCUT:CUT;H.closed.push({name:x.name,id:x.id,qty:q,buy:x.price,sell:p,profit:Math.round(q*(p*(1-cut)-x.price)),at:Math.floor(Date.now()/1000)});
       x.qty-=q;if(x.qty<=0)H.open=H.open.filter(h=>h!==x);saveH();toast('Godt handlet')})}
   if(t.dataset.del){H.open=H.open.filter(h=>h.uid!==t.dataset.del);saveH();return toast('Slettet')}
-  if(t.dataset.f){faction=t.dataset.f;LS.set('faction',faction);render();return refreshAdvice()}
+  if(t.dataset.f){faction=t.dataset.f;LS.set('faction',faction);LIVE={};render();fetchLive();return refreshAdvice()}
   if(t.id==='sync-btn'){$('#s-tok').value='';$('#s-tok').placeholder=tok()?'Nøgle gemt (skriv en ny for at skifte)':'github_pat_…';setSync(true);if(!repo())$('#s-st').textContent='Synk virker kun på din GitHub-side.';$('#sdlg').classList.add('open');return}
   if(t.closest('.tabs'))return setTab(t.dataset.t);
   if(t.matches('tr.row')&&!e.target.closest('a')){const k=t.dataset.open;open.has(k)?open.delete(k):open.add(k);render()}
@@ -446,9 +480,9 @@ $('#addf').addEventListener('submit',e=>{e.preventDefault();if(!pick){toast('Væ
   addHolding(pick,q,p);pick=null;e.target.reset();$('#a-qty').value=1});
 
 setTab(tab);setSync(true);render();
-(async()=>{await load();if(tok()&&repo())await syncPull();refreshAdvice()})();
-setInterval(load,60000);setInterval(refreshAdvice,10*60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();refreshAdvice()}});
+(async()=>{await load();fetchLive();if(tok()&&repo())await syncPull();refreshAdvice()})();
+setInterval(load,60000);setInterval(refreshAdvice,10*60000);setInterval(fetchLive,10*60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();fetchLive();refreshAdvice()}});
 }
 </script>
 </body>
