@@ -165,7 +165,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 
   <section class="pane" id="p-buy">
     <p class="intro">Varer, hvor nogen har sat et par stk billigt op, mens resten af markedet stadig ligger på normalprisen. Køb kun, hvis prisen i spillet stadig er under <b>Køb under</b>. Tryk på en række for at se prisgrafen og hvorfor.</p>
-    <table class="stack"><thead><tr><th>Vare</th><th>Billigst nu</th><th>Køb under</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Profit i alt</th><th>Sikkerhed</th></tr></thead><tbody id="t-buy"></tbody></table>
+    <table class="stack"><thead><tr><th>Vare</th><th>Billigst nu</th><th>Køb under</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Profit i alt</th><th>Værste fald</th><th>Sikkerhed</th></tr></thead><tbody id="t-buy"></tbody></table>
   </section>
 
   <section class="pane" id="p-mine" hidden>
@@ -184,7 +184,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
   <section class="pane" id="p-time" hidden>
     <p class="intro" id="time-intro"></p>
     <div class="card" style="margin-bottom:16px"><b>Hele AH'et over døgnet</b> <span class="hint">(dansk tid, 100 = dagens gennemsnit)</span><div class="idx" id="idx"></div><div class="idxl" id="idxl"></div><div class="hint" id="idx-txt"></div></div>
-    <table class="stack"><thead><tr><th>Vare</th><th>Køb kl.</th><th>Køb under</th><th>Sælg kl.</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Holdt</th></tr></thead><tbody id="t-time"></tbody></table>
+    <table class="stack"><thead><tr><th>Vare</th><th>Køb kl.</th><th>Køb under</th><th>Sælg kl.</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Værste fald</th><th>Holdt</th></tr></thead><tbody id="t-time"></tbody></table>
   </section>
 
   <section class="pane" id="p-how" hidden>
@@ -195,7 +195,8 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
       <div class="card"><h3>Push-beskeder</h3><p>Beskederne kommer i appen <b>ntfy</b>. Guldmaskinen tjekker priserne hvert 20. minut i skyen. Din telefon og computer behøver ikke være tændt. Tryk på en besked for at åbne siden.</p></div>
       <div class="card"><h3>Nat og dag</h3><p>Nogle varer er fast billigere på bestemte tidspunkter og dyrere senere. Hvert mønster er testet ærligt: for hver dag er tidspunkterne valgt uden at kende den dag, og "Holdt" viser, hvor tit det gav profit efter cut. Du får en push, når billig-tiden starter.</p></div>
       <div class="card"><h3>Hvorfor så få køb?</h3><p>Priserne opdateres cirka én gang i timen. Guldmaskinen viser kun køb, hvor resten af markedet stadig ligger på normalprisen, prisen har været stabil, og varen sælger hver dag. Et marked, der er ved at falde, bliver sorteret fra. Hellere 3 sikre flips end 30 gæt.</p></div>
-      <div class="card"><h3>Sikkerhed A, B, C</h3><p><b>A</b> er stabil pris med mange salg. <b>B</b> er OK, men tjek grafen. C-varer vises ikke. Alle tal er efter AH'ets 5 % cut. Køb nu kræver mindst 20 % afkast, Nat og dag mindst 10 %, og begge mindst din minimumsprofit pr. handel.</p></div>
+      <div class="card"><h3>Sikkerhed A, B, C</h3><p><b>A</b> er stabil pris med mange salg. <b>B</b> er OK, men tjek grafen. C-varer vises ikke. Alle tal er efter AH'ets 5 % cut.</p></div>
+      <div class="card"><h3>Hvad er en god handel?</h3><p>Afkast og risiko tæller mere end antal guld. Køb nu kræver mindst 20 % afkast, Nat og dag mindst 10 %. <b>Værste fald</b> er, hvad du taber, hvis du må sælge til ugens laveste pris (eller på den værste testdag). Gevinsten skal være mindst dobbelt så stor. Små handler med højt afkast er gode, for du har ikke meget på spil. Min. profit (standard 3g) fjerner kun dem, der ikke er besværet værd.</p></div>
     </div>
   </section>
 </main>
@@ -227,8 +228,9 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const UM='https://umbralmarket.com/api/forever/v1',HOUSE={alliance:110,horde:113,neutral:116},CUT=.05,BWCUT=.15,UNDER=.01;
 const LS={get(k,d){try{const v=localStorage.getItem('gm-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gm-'+k,JSON.stringify(v))}catch(e){}}};
-let ST=null,tab=LS.get('tab','buy'),open=new Set(),faction=LS.get('faction','alliance'),budget=LS.get('budget',1000),minTot=LS.get('mintot',10);
+let ST=null,tab=LS.get('tab','buy'),open=new Set(),faction=LS.get('faction','alliance'),budget=LS.get('budget',1000),minTot=LS.get('mintot',3);
 const share=(g,spd)=>g==='A'&&spd>=100?.5:.3;
+const worst=(x)=>x.worst>0?`−${plain(x.worst*x.qty)}`:'intet tab';
 let H=LS.get('holdings',{open:[],closed:[]}),ADV={};
 
 function coins(c){
@@ -335,11 +337,11 @@ function renderBest(D){
   <div class="item"><img src="${esc(icon(tb.icon))}" alt="" onerror="this.style.visibility='hidden'"><h2><a class="q${esc(tb.q)}" href="${esc(link(tb.id))}" target="_blank" rel="noopener">${esc(tb.name)}</a></h2></div>
   <div class="prices"><div class="price go"><span>Køb under (nu til kl. ${hh(tb.buy_to)})</span><b>${coins(tb.buy_under)}</b></div><div class="price"><span>Sælg kl. ${hh(tb.sell_from)}–${hh(tb.sell_to)} for</span><b>${coins(tb.sell)}</b></div><div class="price"><span>Profit på ${tb.qty} stk</span><b>${coins(tb.total_profit)}</b></div></div>
   <div class="acts"><button class="btn pri" data-tbuy="${tb.id}">Jeg har købt den</button><button class="btn" data-copy="${esc(tb.name)}">Kopiér navn</button></div>`;return}
-  if(!d){$('#best').innerHTML=`<div class="lbl">Bedste køb lige nu</div><h2 style="font-size:30px;margin:12px 0">Intet der er værd at købe lige nu</h2><p class="empty">Guldmaskinen venter på noget rigtig godt: mindst ${esc(minTot)}g profit pr. handel og mindst 20 % afkast efter cut. Små eller usikre flips viser vi ikke. Nye priser kommer ca. <b>kl. ${hm(f.next_scan)}</b>, og du får en push-besked, når der er noget. Kig imens under <b>Nat og dag</b>.</p>`;return}
+  if(!d){$('#best').innerHTML=`<div class="lbl">Bedste køb lige nu</div><h2 style="font-size:30px;margin:12px 0">Intet der er værd at købe lige nu</h2><p class="empty">Guldmaskinen venter på noget godt: mindst 20 % afkast efter cut, mindst ${esc(minTot)}g profit, og du skal kunne vinde mindst dobbelt så meget, som du kan tabe. Nye priser kommer ca. <b>kl. ${hm(f.next_scan)}</b>, og du får en push-besked, når der er noget. Kig imens under <b>Nat og dag</b>.</p>`;return}
   $('#best').innerHTML=`<div class="lbl">Bedste køb lige nu · sikkerhed <span class="badge b${esc(d.grade)}">${esc(d.grade)}</span></div>
   <div class="item"><img src="${esc(icon(d.icon))}" alt="" onerror="this.style.visibility='hidden'"><h2><a class="q${esc(d.q)}" href="${esc(link(d.id))}" target="_blank" rel="noopener">${esc(d.name)}</a></h2></div>
   <div class="prices"><div class="price go"><span>Køb alt under</span><b>${coins(d.max_buy)}</b></div><div class="price"><span>Sælg for</span><b>${coins(d.sell)}</b></div><div class="price"><span>Profit på ${d.qty} stk</span><b>${coins(d.total_profit)}</b></div></div>
-  <ul class="reasons"><li>Billigst nu: ${coins(d.minp)}</li>${d.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
+  <ul class="reasons"><li>Billigst nu: ${coins(d.minp)}</li><li>${d.worst>0?`Værste fald: ${esc(worst(d))} (sælger du til ugens laveste pris)`:'Selv til ugens laveste pris taber du ikke'}</li>${d.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
   <div class="acts"><button class="btn pri" data-buy="0">Jeg har købt den</button><button class="btn" data-copy="${esc(d.name)}">Kopiér navn</button></div>`;
 }
 function renderSum(){
@@ -353,9 +355,9 @@ function renderSum(){
 }
 const moreRow=(cols,inner)=>`<tr class="more"><td colspan="${cols}"><div class="more-in">${inner}</div></td></tr>`;
 function renderBuy(D){
-  $('#t-buy').innerHTML=D.length?D.map((d,i)=>`<tr class="row" data-open="b${esc(d.id)}"><td>${nm(d)}</td><td>${coins(d.minp)}</td><td><b>${coins(d.max_buy)}</b></td><td>${coins(d.sell)}</td><td>${coins(d.profit)}</td><td>${d.qty}</td><td><b>${coins(d.total_profit)}</b></td><td><span class="badge b${esc(d.grade)}">${esc(d.grade)}</span></td></tr>`+
-    (open.has('b'+d.id)?moreRow(8,`<div>${spark(d.spark,d.sell)}<div class="hint">Markedspris de sidste 14 dage. Stiplet linje: din salgspris.</div></div><div><ul class="reasons">${d.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}<li>${num(d.listed)} stk på AH i ${esc(d.auctions)} opslag</li></ul><div class="acts"><button class="btn pri sm" data-buy="${i}">Jeg har købt den</button><button class="btn sm" data-copy="${esc(d.name)}">Kopiér navn</button></div></div>`):'')).join('')
-    :`<tr><td colspan="8" class="empty">Intet over din minimumsprofit lige nu. Du får en push-besked, når der kommer noget godt.</td></tr>`;
+  $('#t-buy').innerHTML=D.length?D.map((d,i)=>`<tr class="row" data-open="b${esc(d.id)}"><td>${nm(d)}</td><td>${coins(d.minp)}</td><td><b>${coins(d.max_buy)}</b></td><td>${coins(d.sell)}</td><td>${coins(d.profit)}</td><td>${d.qty}</td><td><b>${coins(d.total_profit)}</b></td><td>${esc(worst(d))}</td><td><span class="badge b${esc(d.grade)}">${esc(d.grade)}</span></td></tr>`+
+    (open.has('b'+d.id)?moreRow(9,`<div>${spark(d.spark,d.sell)}<div class="hint">Markedspris de sidste 14 dage. Stiplet linje: din salgspris.</div></div><div><ul class="reasons">${d.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}<li>${num(d.listed)} stk på AH i ${esc(d.auctions)} opslag</li></ul><div class="acts"><button class="btn pri sm" data-buy="${i}">Jeg har købt den</button><button class="btn sm" data-copy="${esc(d.name)}">Kopiér navn</button></div></div>`):'')).join('')
+    :`<tr><td colspan="9" class="empty">Intet over din minimumsprofit lige nu. Du får en push-besked, når der kommer noget godt.</td></tr>`;
 }
 function renderMine(){
   const lab={sell:'SÆLG NU',wait:'VENT',loss:'UNDER KØBSPRIS'};
@@ -375,8 +377,8 @@ function renderTime(){
     $('#idx').innerHTML=idx.map((v,i)=>`<div class="${i===h?'now ':''}${v<=lo+(hi-lo)*.25?'lo':v>=hi-(hi-lo)*.25?'hi':''}" style="height:${Math.max(6,(v-lo)/((hi-lo)||1)*100)}%" title="kl. ${hh(i)}: ${Math.round(v*1000)/10}"></div>`).join('');
     $('#idxl').innerHTML=idx.map((v,i)=>`<span>${i%3===0?hh(i):''}</span>`).join('');
     $('#idx-txt').textContent=`Billigst omkring kl. ${hh(loH)}, dyrest omkring kl. ${hh(hiH)}. Forskellen er kun ${(Math.round((hi/lo-1)*1000)/10).toString().replace('.',',')} %, mindre end AH'ets 5 % cut. Derfor kan det ikke betale sig at købe alt om natten. Det er kun varerne herunder, der svinger nok.`}
-  $('#t-time').innerHTML=T.length?T.map((t,i)=>`<tr><td>${nm(t)}${t.phase?`<span class="nowtag ${t.phase}">${t.phase==='buy'?'KØB-TID NU':'SÆLG-TID NU'}</span>`:''}</td><td>kl. ${hh(t.buy_from)}–${hh(t.buy_to)}</td><td><b>${coins(t.buy_under)}</b></td><td>kl. ${hh(t.sell_from)}–${hh(t.sell_to)}</td><td>${coins(t.sell)}</td><td>${coins(t.profit)}</td><td>${t.qty}</td><td><span class="badge b${esc(t.grade)}">${Math.round(t.hit*100)}%</span> <span class="hint">${t.days} dage</span> <button class="btn sm" data-tbuy="${t.id}">Købt</button></td></tr>`).join('')
-    :`<tr><td colspan="8" class="empty">Ingen døgnmønstre over din minimumsprofit lige nu.</td></tr>`;
+  $('#t-time').innerHTML=T.length?T.map((t,i)=>`<tr><td>${nm(t)}${t.phase?`<span class="nowtag ${t.phase}">${t.phase==='buy'?'KØB-TID NU':'SÆLG-TID NU'}</span>`:''}</td><td>kl. ${hh(t.buy_from)}–${hh(t.buy_to)}</td><td><b>${coins(t.buy_under)}</b></td><td>kl. ${hh(t.sell_from)}–${hh(t.sell_to)}</td><td>${coins(t.sell)}</td><td>${coins(t.profit)}</td><td>${t.qty}</td><td>${esc(worst(t))}</td><td><span class="badge b${esc(t.grade)}">${Math.round(t.hit*100)}%</span> <span class="hint">${t.days} dage</span> <button class="btn sm" data-tbuy="${t.id}">Købt</button></td></tr>`).join('')
+    :`<tr><td colspan="9" class="empty">Ingen døgnmønstre over din minimumsprofit lige nu.</td></tr>`;
 }
 function setTab(t){tab=t;LS.set('tab',t);
   for(const b of document.querySelectorAll('.tabs button'))b.setAttribute('aria-selected',b.dataset.t===t);

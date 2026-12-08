@@ -93,6 +93,7 @@ def baseline(entries):
         "week_trend": med7 / med_prev if med_prev else None,
         "cv": cv,
         "spark": [e[1] if e else None for e in entries[-14:]],
+        "min7": min(mk),
     }
 
 
@@ -165,6 +166,12 @@ def find_deals(items, hist_past, budget, cut=FACTION_CUT, rules=RULES, today=Non
         roi = profit / minp
         if roi < rules["min_roi"]:
             continue
+        # Risiko: hvis du blev nødt til at sælge til ugens laveste dagspris, må tabet
+        # højst være halvdelen af den forventede gevinst (gevinst mindst 2x værste tab).
+        worst_net = base["min7"] * (1 - UNDERCUT) * (1 - cut)
+        downside = max(0.0, minp - worst_net)
+        if profit < 2 * downside:
+            continue
         supply_days = (it["qty"] or 0) / spd if spd else 999
         if supply_days > rules["max_supply_days"]:
             continue
@@ -196,7 +203,7 @@ def find_deals(items, hist_past, budget, cut=FACTION_CUT, rules=RULES, today=Non
             "minp": minp, "max_buy": round(max_buy), "sell": round(sell), "normal": round(base["med7"]),
             "profit": round(profit), "roi": round(roi, 3), "discount": round(discount, 3),
             "qty": qty, "qty_cap": by_sales, "total_profit": round(profit * qty), "cost": minp * qty,
-            "sale_rate": sale_rate,
+            "sale_rate": sale_rate, "worst": round(downside),
             "spd": spd, "listed": it["qty"], "auctions": it["n"],
             "conf": conf, "grade": grade(conf), "reasons": reasons, "spark": base["spark"],
             "score": profit * qty * (conf / 100.0) ** 2 * (0.5 + min(p_sell, 0.5)),
@@ -376,6 +383,7 @@ def intraday(ts_list, values, tz, cut=FACTION_CUT, rules=TIMING_RULES):
         return None
     (lo_s, lo_v), (hi_s, hi_v), lo_h, hi_h, mr = full
     hits = total = 0
+    worst_ret = 0.0
     for d in days:
         loo = _windows([r for dd, r in dayratio.items() if dd != d], w)
         if not loo:
@@ -385,6 +393,9 @@ def intraday(ts_list, values, tz, cut=FACTION_CUT, rules=TIMING_RULES):
             continue
         total += 1
         hits += pr > 0
+        lo_vals = [days[d][h] for h in loo[2] if h in days[d]]
+        if lo_vals:
+            worst_ret = min(worst_ret, pr / statistics.mean(lo_vals))
     if total < rules["min_days"]:
         return None
     dm = [daymed[d] for d in sorted(daymed)]
@@ -392,7 +403,7 @@ def intraday(ts_list, values, tz, cut=FACTION_CUT, rules=TIMING_RULES):
     trend = level / statistics.median(dm[-7:])
     index = [round(mr.get(h, 1.0), 4) for h in range(24)]
     return {"lo_start": lo_s, "hi_start": hi_s, "lo_ratio": lo_v, "hi_ratio": hi_v, "level": level,
-            "hit": hits / total, "days": total, "trend": trend, "index": index}
+            "hit": hits / total, "days": total, "trend": trend, "index": index, "worst_ret": worst_ret}
 
 
 def find_timing(items, store, tz, cut=FACTION_CUT, rules=TIMING_RULES):
@@ -415,6 +426,9 @@ def find_timing(items, store, tz, cut=FACTION_CUT, rules=TIMING_RULES):
         profit = sell * (1 - cut) - buy
         if profit < rules["min_profit"] or profit / buy < rules["min_roi"]:
             continue
+        downside = max(0.0, -p["worst_ret"]) * buy  # tab pr. stk på den værste testdag
+        if profit < 2 * downside:
+            continue
         w = rules["window"]
         grade_ = "A" if p["hit"] >= 0.8 and p["days"] >= 5 else ("B" if p["hit"] >= 0.7 else "C")
         out.append({
@@ -423,7 +437,7 @@ def find_timing(items, store, tz, cut=FACTION_CUT, rules=TIMING_RULES):
             "sell_from": p["hi_start"], "sell_to": (p["hi_start"] + w) % 24,
             "buy_under": round(buy), "sell": round(sell), "profit": round(profit), "roi": round(profit / buy, 3),
             "hit": round(p["hit"], 2), "days": p["days"], "spd": it["sold_per_day"], "minp": it["minp"],
-            "qty_cap": max(1, int(it["sold_per_day"] * 0.15)), "grade": grade_,
+            "qty_cap": max(1, int(it["sold_per_day"] * 0.15)), "grade": grade_, "worst": round(downside),
             "score": profit * min(it["sold_per_day"] * 0.15, 200) * p["hit"] ** 2,
         })
     out.sort(key=lambda x: x["score"], reverse=True)

@@ -143,7 +143,7 @@ def main():
     cfg = load(os.path.join(HERE, "config.json"), {})
     faction = cfg.get("faction", "alliance")
     budget = float(cfg.get("budget_g", 1000)) * 10000
-    min_total = float(cfg.get("min_total_g", 10)) * 10000
+    min_total = float(cfg.get("min_total_g", 3)) * 10000
     holdings = load(os.path.join(HERE, "holdings.json"), [])
     if not isinstance(holdings, list):
         holdings = []
