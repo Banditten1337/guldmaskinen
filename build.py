@@ -88,6 +88,12 @@ def hh(h):
     return "%02d" % (h % 24)
 
 
+def pick_qty(d, budget):
+    """Hvor mange stk: højst hvad der sælges på ca. et halvt døgn, 60 % af budgettet, halv mængde op til en begivenhed."""
+    qty = min(d["qty_cap"], int((budget * 0.6) // max(d["buy_under"], 1)))
+    return qty // 2 if d.get("event") else qty
+
+
 # ---------- timepriser (til nat/dag-mønstre) ----------
 
 def store_load(f):
@@ -160,6 +166,15 @@ def main():
     site_url = os.environ.get("SITE_URL", "")
     now = time.time()
 
+    events = []
+    for e in load(os.path.join(HERE, "events.json"), []):
+        try:
+            ev = dict(e)
+            ev["start"] = int(datetime.datetime.fromisoformat(e["start"].replace("Z", "+00:00")).timestamp())
+            ev["end"] = int(datetime.datetime.fromisoformat(e["end"].replace("Z", "+00:00")).timestamp()) if e.get("end") else ev["start"] + 72 * 3600
+            events.append(ev)
+        except (KeyError, ValueError, TypeError):
+            continue
     prev = load(os.path.join(CACHE, "last.json"), {})
     first_run = not prev
     seen = load(os.path.join(CACHE, "notified.json"), {})
@@ -167,7 +182,7 @@ def main():
     alerts = []
 
     hold_hash = hashlib.sha1(json.dumps(holdings, sort_keys=True).encode()).hexdigest()
-    code_hash = hashlib.sha1(b"".join(open(os.path.join(HERE, n), "rb").read() for n in ("engine.py", "build.py"))).hexdigest()
+    code_hash = hashlib.sha1(b"".join(open(os.path.join(HERE, n), "rb").read() for n in ("engine.py", "build.py", "events.json") if os.path.exists(os.path.join(HERE, n)))).hexdigest()
     info = get_json("/houses?region=eu")
     pvp = next(s for s in info["sets"] if s["set"] == "A")
     scanned = {f: pvp["scanned"].get(f) for f in HOUSES}
@@ -192,25 +207,28 @@ def main():
             store_add_scan(store, items_payload, items)
             store_obj = store_save(f, store)
             timing, index = E.find_timing(items, store_obj, TZ)
+            dips = E.find_dips(items, store_obj, TZ, budget=budget)[:60]
             out["factions"][f] = {
                 "updated": items_payload.get("ts"), "scanned": items_payload.get("scanned"),
                 "next_scan": (items_payload.get("ts") or 0) + 3600 + 25 * 60,
-                "dips": E.find_dips(items, store_obj, TZ, budget=budget)[:60],
+                "dips": dips, "top": E.pick_top(dips, events, now),
                 "timing": timing[:40], "index": index,
                 "hours_tracked": len(store_obj["ts"]),
             }
             time.sleep(1)
+        out["events"] = [e for e in events if e["end"] >= now and e["start"] <= now + 14 * 86400]
         save(os.path.join(SITE, "state.json"), out)
         save(os.path.join(CACHE, "state.json"), out)
 
-        # dyk-køb: prisen er nede i bunden af sit normale niveau
+        # køb nu: en af dagens 3 er nede under købsprisen
         items_f = H[faction]["items"]
         open_dips = prev.get("open_dips", {})
-        for d in out["factions"][faction]["dips"]:
-            if not d["in_dip"] or str(d["id"]) in open_dips:
+        top = out["factions"][faction]["top"]
+        top_ids = {d["id"] for d in top}
+        for d in top:
+            if not d["in_dip"] or str(d["id"]) in open_dips or d["risk"]:
                 continue
-            share = 0.5 if d["spd"] >= 100 else 0.3
-            qty = min(d["qty_cap"], int((budget * share) // d["buy_under"]))
+            qty = pick_qty(d, budget)
             if qty < 1 or d["profit"] * qty < min_total:
                 continue
             key = "dip:%s" % d["id"]
@@ -218,13 +236,15 @@ def main():
                 continue  # højst ét køb-signal pr. vare pr. døgn
             seen[key] = now
             open_dips[str(d["id"])] = {"name": d["name"], "buy": d["buy_under"], "sell": d["sell"],
-                                       "min_sell": d["min_sell"], "hours": d["hours"], "qty": qty, "t": now}
-            alerts.append(("Dyk: %s" % d["name"],
-                           "1) Køb op til %d stk under %s nu. 2) Post til %s, når prisen er oppe (typisk %s). Jeg giver besked, så snart den er der. 3) Ca. +%s i alt. Solgt i toppen %d af %d gange i testen, %+d %% i snit efter cut. Prisen svinger ved normal handel, ikke fordi nogen tømmer markedet." % (
-                               qty, E.gsc(d["buy_under"]), E.gsc(d["sell"]), E.fmt_hours(max(d["hours"], 1)),
-                               E.gsc(d["profit"] * qty), round(d["success"] * d["n"]), d["n"], round(d["exp"] * 100)),
+                                       "min_sell": d["min_sell"], "hours": d["hours"], "qty": qty, "t": now,
+                                       "sell_from": d["sell_from"], "sell_to": d["sell_to"]}
+            alerts.append(("Køb nu: %s" % d["name"],
+                           "1) Køb op til %d stk under %s nu. 2) Post til %s, den plejer at toppe kl. %s–%s. Jeg giver besked, så snart prisen er der, også før tid. 3) Ca. +%s i alt. Testet: solgt i toppen %d af %d gange, %+d %% i snit efter cut.%s" % (
+                               qty, E.gsc(d["buy_under"]), E.gsc(d["sell"]), hh(d["sell_from"]), hh(d["sell_to"]),
+                               E.gsc(d["profit"] * qty), round(d["success"] * d["n"]), d["n"], round(d["exp"] * 100),
+                               (" OBS: " + d["warn"][0]) if d["warn"] else ""),
                            ["chart_with_downwards_trend"]))
-        # salgsvagt: prisen er tilbage (måske før tid), eller den kom ikke tilbage
+        # salgsvagt for det, du har købt på et signal
         for sid, o in list(open_dips.items()):
             it = items_f.get(int(sid))
             age = (now - o["t"]) / 3600
@@ -232,14 +252,20 @@ def main():
                 post = max(o["sell"], int(it["minp"] * (1 - E.UNDERCUT)))
                 early = age < o["hours"] * 0.8
                 alerts.append(("Sælg nu: %s" % o["name"],
-                               "Prisen er tilbage%s: billigste er %s. Har du købt %s, så post dem til %s nu. Ca. +%s pr. stk efter cut." % (
+                               "Prisen er oppe%s: billigste er %s. Post dine %s til %s nu. Ca. +%s pr. stk efter cut." % (
                                    " før forventet" if early else "", E.gsc(it["minp"]),
                                    o["name"], E.gsc(post), E.gsc(post * (1 - E.FACTION_CUT) - o["buy"])),
                                ["chart_with_upwards_trend"]))
                 del open_dips[sid]
+            elif it and it["minp"] and not o.get("warned") and (it["mkt"] or it["minp"]) < o["buy"] * 0.85:
+                o["warned"] = True
+                alerts.append(("Advarsel: %s" % o["name"],
+                               "Prisen opfører sig ikke normalt (billigste %s, du købte under %s). Det kan være en patch, en ny drop rate eller en stor dump. Køb ikke flere. Post til %s og lad dem stå, og sælg ikke under %s." % (
+                                   E.gsc(it["minp"]), E.gsc(o["buy"]), E.gsc(o["sell"]), E.gsc(o["min_sell"])),
+                               ["warning"]))
             elif age > 40:
-                alerts.append(("%s er ikke kommet tilbage" % o["name"],
-                               "Prisen er stadig under målet efter %d timer. Post til %s og lad dem stå, eller vent. Sælg ikke under %s, så taber du." % (
+                alerts.append(("%s er ikke solgt endnu" % o["name"],
+                               "Prisen er ikke nået op efter %d timer. Post til %s og lad dem stå, eller vent. Sælg ikke under %s, så taber du." % (
                                    age, E.gsc(o["sell"]), E.gsc(o["min_sell"])),
                                ["hourglass"]))
                 del open_dips[sid]
@@ -261,29 +287,39 @@ def main():
         out = load(os.path.join(CACHE, "state.json"), {})
         print("Ingen ny scanning siden sidst.")
 
-    # billig-tid starter nu (tjekkes hver kørsel, uafhængigt af nye scanninger)
+    # faste tidspunkter (tjekkes hver kørsel, uafhængigt af nye scanninger)
     local = datetime.datetime.now(TZ)
-    timing = ((out.get("factions") or {}).get(faction) or {}).get("timing", [])
-    n_time = 0
-    for t in timing:
-        if t["grade"] != "A" or local.hour != t["buy_from"] or n_time >= 3:
-            continue
-        share = 0.5 if t["spd"] >= 100 else 0.3
-        qty = min(t["qty_cap"], int((budget * share) // max(t["buy_under"], 1)))
-        if qty < 1 or t["profit"] * qty < min_total:
-            continue
-        key = "time:%s:%s" % (t["id"], local.date().isoformat())
-        if key in seen:
-            continue
-        seen[key] = now
-        n_time += 1
-        alerts.append(("Billig-tid: %s" % t["name"],
-                       "1) Køb op til %d stk under %s nu (til kl. %s). 2) Post kl. %s til %s. 3) Forventet solgt kl. %s–%s%s. Ca. +%s i alt. Holdt %d%% af dagene." % (
-                           qty, E.gsc(t["buy_under"]), hh(t["buy_to"]), hh(t["sell_from"]), E.gsc(t["sell"]),
-                           hh(t["sell_from"]), hh(t["sell_to"]),
-                           "" if qty <= t["per_window"] else " (resten dagen efter)",
-                           E.gsc(t["profit"] * qty), round(t["hit"] * 100)),
-                       ["crescent_moon"]))
+    fz = (out.get("factions") or {}).get(faction) or {}
+    top = fz.get("top", [])
+    # kl. 20: aftenens plan
+    if local.hour == 20 and top and "plan:%s" % local.date() not in seen:
+        seen["plan:%s" % local.date()] = now
+        lines = []
+        for i, d in enumerate(top):
+            qty = pick_qty(d, budget)
+            lines.append("%s%d) %s: køb under %s (billigst kl. %s–%s), sælg for %s (top kl. %s–%s). Ca. +%s på %d stk." % (
+                "MIT BUD " if i == 0 else "", i + 1, d["name"], E.gsc(d["buy_under"]), hh(d["buy_from"]), hh(d["buy_to"]),
+                E.gsc(d["sell"]), hh(d["sell_from"]), hh(d["sell_to"]), E.gsc(d["profit"] * qty), qty))
+        warn = next((w for d in top for w in d.get("warn", [])), "")
+        alerts.append(("Aftenens 3 at stocke op på", "\n".join(lines) + ("\nOBS: " + warn if warn else "") +
+                       "\nDu får 'Køb nu', når prisen er under købsprisen.", ["crescent_moon"]))
+    # når salgstiden starter: husk at poste
+    for sid, o in (prev.get("open_dips") or {}).items():
+        if o.get("sell_from") is not None and local.hour == o["sell_from"] and now - o["t"] > 4 * 3600:
+            key = "post:%s:%s" % (sid, local.date())
+            if key not in seen:
+                seen[key] = now
+                alerts.append(("Post nu: %s" % o["name"],
+                               "Nu starter tidsrummet, hvor %s plejer at toppe (kl. %s–%s). Post dine til %s, hvis du ikke allerede har. Sælg ikke under %s." % (
+                                   o["name"], hh(o["sell_from"]), hh(o["sell_to"]), E.gsc(o["sell"]), E.gsc(o["min_sell"])),
+                               ["alarm_clock"]))
+    # dagen før en kendt begivenhed (raid, patch)
+    for e in events:
+        if 0 < e["start"] - now <= 24 * 3600:
+            key = "event:%s" % e["start"]
+            if key not in seen and not prev.get(key):
+                prev[key] = True
+                alerts.append(("I morgen: " + e["title"], e["note"], ["warning"]))
 
     if first_run:
         f0 = (out.get("factions") or {}).get(faction) or {}
@@ -297,11 +333,17 @@ def main():
             push(topic, "Ny strategi: dyk-køb",
                  "Nu får du kun besked, når en vare dykker under sit normale niveau (køb), og igen når prisen er tilbage (sælg), også hvis det sker før tid. %d varer overvåges lige nu." % len(f0.get("dips", [])),
                  site_url, tags=["chart_with_downwards_trend"])
+        if not prev.get("announced_top3"):
+            prev["announced_top3"] = True
+            f0 = (out.get("factions") or {}).get(faction) or {}
+            push(topic, "Nu: kun 3 varer at vælge imellem",
+                 "Hver aften kl. 20 får du de 3 bedste at stocke op på, med købspris, hvornår de plejer at være billigst og hvornår du skal sælge. Mit bud lige nu: %s." % (
+                     (f0.get("top") or [{}])[0].get("name", "ingen")), site_url, tags=["trophy"])
         sells = [a for a in alerts if a[0].startswith("Sælg nu")]
         rest = [a for a in alerts if not a[0].startswith("Sælg nu")]
         for t, m, tags in sells:  # sælg-beskeder kommer altid enkeltvis
             push(topic, t, m, site_url, priority=5, tags=tags)
-        if len(rest) > 3:
+        if len(rest) > 4:
             push(topic, "AH: %d nye muligheder" % len(rest), " · ".join(a[0] for a in rest[:8]), site_url,
                  priority=4, tags=["moneybag"])
         else:

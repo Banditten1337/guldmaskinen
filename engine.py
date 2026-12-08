@@ -513,7 +513,22 @@ DIP_RULES = {
     "max_worst": -0.08,      # værste testdag må højst have kostet 8 %
     "min_sold_per_day": 100,
     "max_list": 20,
+    "win_h": 6,              # typisk købs-/salgstid = det 6-timers tidsrum, hvor bunden/toppen oftest ligger
+    "min_rhythm": 0.55,      # fast rytme: bund og top ligger i deres tidsrum på mindst 55 % af dagene
+    "max_fall": 0.85,        # de sidste 2 døgn under 85 % af niveauet før = noget har ændret sig
+    "max_rise": 1.30,
+    "flood": 2.5,            # over 2,5x det normale antal på AH'et lige nu = usædvanlig oversvømmelse
 }
+
+
+def _best_window(hours, w):
+    """Det w-timers tidsrum (hen over midnat er OK), der rummer flest af timerne."""
+    best = (0, 0)
+    for s0 in range(24):
+        n = sum(1 for h in hours if (h - s0) % 24 < w)
+        if n > best[1]:
+            best = (s0, n)
+    return best[0], best[1] / max(1, len(hours))
 
 
 def _q(vals, q):
@@ -617,6 +632,19 @@ def find_dips(items, store, tz=None, cut=FACTION_CUT, rules=DIP_RULES, budget=20
         # niveauet må ikke være ved at styrte: de sidste 2 døgns bunde skal ligge omkring købsprisen
         if min(bt["lows"][-2:]) < bt["buy"] * 0.85:
             continue
+        # risiko: er niveauet ved at flytte sig (patch, nerf, ny drop rate)?
+        recent = [v for _, pts in days[-2:] for _, v in pts]
+        before = [v for _, pts in days[:-2] for _, v in pts]
+        level = statistics.median(recent) / statistics.median(before) if before else 1.0
+        if not rules["max_fall"] <= level <= rules["max_rise"]:
+            continue
+        qs = [q for q in (store.get("q", {}).get(sid) or []) if q]
+        flood = (qs[-1] / statistics.median(qs)) if len(qs) > 24 and statistics.median(qs) else 1.0
+        # rytme: hvornår ligger døgnets bund og top typisk?
+        lo_h = [datetime.datetime.fromtimestamp(min(pts, key=lambda p: p[1])[0], tz).hour for _, pts in days]
+        hi_h = [datetime.datetime.fromtimestamp(max(pts, key=lambda p: p[1])[0], tz).hour for _, pts in days]
+        b0, b_share = _best_window(lo_h, rules["win_h"])
+        s0, s_share = _best_window(hi_h, rules["win_h"])
         buy, sell = bt["buy"], bt["sell"] * (1 - UNDERCUT)
         profit = sell * (1 - cut) - buy
         spd = it["sold_per_day"]
@@ -635,9 +663,28 @@ def find_dips(items, store, tz=None, cut=FACTION_CUT, rules=DIP_RULES, budget=20
             "low": round(min(bt["lows"])), "high": round(max(bt["highs"])),
             "lows": [round(x) for x in bt["lows"]], "highs": [round(x) for x in bt["highs"]],
             "spark": [v for t, v in sm if t > now - 72 * 3600][::2],
+            "buy_from": b0, "buy_to": (b0 + rules["win_h"]) % 24, "buy_share": round(b_share, 2),
+            "sell_from": s0, "sell_to": (s0 + rules["win_h"]) % 24, "sell_share": round(s_share, 2),
+            "rhythm": b_share >= rules["min_rhythm"] and s_share >= rules["min_rhythm"] and b0 != s0,
+            "level": round(level, 2), "flood": round(flood, 2),
+            "risk": (["Usædvanligt mange på AH'et lige nu (%.1fx normalt)" % flood] if flood > rules["flood"] else []),
             "score": bt["exp"] * buy * qty * bt["success"],
         })
     out.sort(key=lambda x: -x["score"])
     out = out[:rules["max_list"]]
     out.sort(key=lambda x: (not x["in_dip"], -x["score"]))
     return out
+
+
+def pick_top(dips, events, now, n=3):
+    """De 3 bedste at vælge imellem. Fast rytme først, derefter forventet guld. Kendte begivenheder giver en advarsel."""
+    soon = [e for e in events if e["start"] - 36 * 3600 <= now <= e.get("end", e["start"] + 72 * 3600)]
+    picks = []
+    for d in sorted(dips, key=lambda x: (not x["rhythm"], bool(x["risk"]), -x["score"])):
+        if len(picks) >= n:
+            break
+        x = dict(d)
+        x["warn"] = list(d["risk"]) + ["%s: %s" % (e["title"], e["note"]) for e in soon]
+        x["event"] = bool(soon)
+        picks.append(x)
+    return picks
