@@ -168,7 +168,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
   </div>
 
   <section class="pane" id="p-buy">
-    <p class="intro">Varer med stor omsætning (mindst 100 solgt om dagen), hvis pris svinger hårdt op og ned hver dag omkring et fast niveau. Når prisen dykker under <b>Køb under</b>, stocker du op. Når den er tilbage på <b>Sælg for</b>, sælger du. Du får push begge gange. Øverst: dem der er nede lige nu. Resten overvåger Guldmaskinen for dig. Tryk på en række for at se grafen.</p>
+    <p class="intro">Varer med stor omsætning (mindst 100 solgt om dagen), der hver dag falder og stiger igen ved helt normal handel, med masser på AH'et hele tiden. Varer, der kun "stiger", fordi nogen tømmer markedet og sætter deres egen pris, er sorteret fra. Når prisen dykker under <b>Køb under</b>, stocker du op. Når den er tilbage på <b>Sælg for</b>, sælger du. Du får push begge gange. Øverst: dem der er nede lige nu. Resten overvåger Guldmaskinen for dig. Tryk på en række for at se grafen.</p>
     <table class="stack"><thead><tr><th>Vare</th><th>Pris nu</th><th>Køb under</th><th>Sælg for</th><th>Profit/stk</th><th>Antal</th><th>Profit i alt</th><th>Typisk tilbage</th><th>Ramt i test</th><th>Snit / værst</th></tr></thead><tbody id="t-buy"></tbody></table>
   </section>
 
@@ -193,16 +193,16 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 
   <section class="pane" id="p-how" hidden>
     <div class="guide">
-      <div class="card"><h3>Dyk-køb, kort fortalt</h3><p>Nogle varer svinger hver dag hårdt op og ned omkring det samme niveau. Guldmaskinen ser på de sidste 3 døgns timepriser. Når prisen er blandt de laveste 20 %, er det et dyk: køb. Salgsprisen er sat pr. vare ud fra, hvor højt den plejer at nå op inden for et døgn og blive der mindst 3 timer. Du holder dem typisk under et døgn.</p></div>
+      <div class="card"><h3>Dyk-køb, kort fortalt</h3><p>For hver vare ser Guldmaskinen på hver dag: hvor lavt kom prisen, og hvor højt kom den. <b>Køb under</b> er et niveau, som bunden nåede ned under på ca. 7 ud af 10 dage. <b>Sælg for</b> er et niveau, som toppen nåede op over på ca. 7 ud af 10 dage. Du køber i bunden, holder dem, og sælger i toppen, typisk inden for et døgn.</p></div>
       <div class="card"><h3>Sælg-besked, også før tid</h3><p>Når du har fået en Dyk-besked, tjekker Guldmaskinen hver ny scanning, om den billigste pris er nået op på <b>Sælg for</b>. Så snart den er, får du "Sælg nu", også hvis det sker før den forventede tid. Kommer den ikke tilbage inden ca. 40 timer, får du besked om det, og om hvilken pris du ikke må gå under.</p></div>
       <div class="card"><h3>1. Køb i dykket</h3><p>Når du får en "Dyk"-besked, så søg varen på AH'et og køb alt, der ligger under <b>Køb under</b>, op til det antal der står. Ligger den over, så vent. Så er dykket ovre, eller nogen var hurtigere.</p></div>
       <div class="card"><h3>2. Skriv det ind</h3><p>Tryk "Jeg har købt den" og skriv, hvad du betalte. Nu holder Guldmaskinen øje med varen for dig.</p></div>
       <div class="card"><h3>3. Sælg</h3><p>Står der <b>SÆLG NU</b>, så post til prisen i "Post til". Står der <b>VENT</b>, så post ikke under din mindstepris. Tryk "Solgt", når pengene er i mailen.</p></div>
       <div class="card"><h3>Push-beskeder</h3><p>Beskederne kommer i appen <b>ntfy</b>. Guldmaskinen tjekker priserne hvert 20. minut i skyen. Din telefon og computer behøver ikke være tændt. Tryk på en besked for at åbne siden.</p></div>
       <div class="card"><h3>Nat og dag</h3><p>Nogle varer er fast billigere på bestemte tidspunkter og dyrere senere. Hvert mønster er testet ærligt: for hver dag er tidspunkterne valgt uden at kende den dag, og "Holdt" viser, hvor tit det gav profit efter cut. Du får en push, når billig-tiden starter.</p></div>
-      <div class="card"><h3>Hvilke varer kommer med?</h3><p>Hver vare er testet ærligt på de sidste 7–14 dages timepriser: for hvert dyk er salgsprisen valgt uden at kende det dyk, og så ses, om prisen nåede op og holdt sig der i 3 timer inden for et døgn. Kun varer med mindst 100 salg om dagen, mindst 6 dyk i testen, ramt mindst 80 % af gangene, mindst 10 % i snit efter cut (fejlene regnet med) og højst 15 % tab i det værste dyk kommer med. Varer, der er ved at styrte eller skyde i vejret, bliver sorteret fra. De 20 bedste vises, sorteret efter forventet guld med dit budget.</p></div>
+      <div class="card"><h3>Hvilke varer kommer med?</h3><p>Kun timer med normalt udbud tæller. Har nogen tømt markedet, så der næsten intet ligger, og prisen hopper, er det en <b>sweep</b>, og den time tæller ikke. Varer med mange sweeps er sorteret helt fra. Prisen glattes over 3 timer, og salgsprisen skal holde i 3 timer i træk. Testen er ærlig: for hver dag er priserne sat uden at kende den dag. Kravene er mindst 100 salg om dagen, ramt mindst 75 % af handelsdagene, mindst 8 % i snit efter cut og højst 8 % tab på den værste dag. Guldmaskinen gemmer selv timepriser i op til 4 uger, så testen bliver sikrere for hver uge.</p></div>
       <div class="card"><h3>Sikkerhed A, B, C</h3><p><b>A</b> er stabil pris med mange salg. <b>B</b> er OK, men tjek grafen. C-varer vises ikke. Alle tal er efter AH'ets 5 % cut.</p></div>
-      <div class="card"><h3>Hvad er en god handel?</h3><p>Afkast og risiko tæller mere end antal guld. Dyk-køb kræver mindst 10 % i snit efter cut i den ærlige test og at målet blev ramt mindst 80 % af gangene, Nat og dag mindst 10 %. <b>Værste test</b> er det dårligste dyk i testen: hvad du fik (eller tabte), hvis du solgte efter 36 timer. Små handler med højt afkast er gode, for du har ikke meget på spil. Min. profit (standard 3g) fjerner kun dem, der ikke er besværet værd.</p></div>
+      <div class="card"><h3>Hvad er en god handel?</h3><p>Afkast og risiko tæller mere end antal guld. Dyk-køb kræver mindst 8 % i snit efter cut i den ærlige test, at salgsprisen blev nået mindst 75 % af handelsdagene, og højst 8 % tab på den værste dag, Nat og dag mindst 10 %. <b>Værste test</b> er det dårligste dyk i testen: hvad du fik (eller tabte), hvis du solgte efter 36 timer. Små handler med højt afkast er gode, for du har ikke meget på spil. Min. profit (standard 3g) fjerner kun dem, der ikke er besværet værd.</p></div>
     </div>
   </section>
 </main>
@@ -247,9 +247,9 @@ function unitsAhead(price,minp,mkt,med,qty){if(!qty||!minp||price<=minp)return 0
 function planHtml(steps){return `<ol class="plan">${steps.map((x,i)=>`<li><span class="n">${i+1}</span><span><b>${x[0]}</b><small>${x[1]}</small></span></li>`).join('')}</ol>`}
 function dipPlan(d){return planHtml([
   d.in_dip?[`Køb nu: alt under ${plain(d.buy_under)}, op til ${d.qty} stk`,`Prisen er nede i bunden af sit normale niveau lige nu (${plain(d.mkt)}). Tag de billigste først, og stop ved ${plain(d.buy_under)}.`]
-          :[`Vent med at købe, til prisen er under ${plain(d.buy_under)}`,`Lige nu er den ${plain(d.mkt)}. Du får en push-besked, når den dykker. Den har ligget mellem ${plain(d.low)} og ${plain(d.high)} de sidste 3 døgn.`],
+          :[`Vent med at købe, til prisen er under ${plain(d.buy_under)}`,`Lige nu er den ${plain(d.mkt)}. Du får en push-besked, når den dykker. Døgnets bund har ligget mellem ${plain(Math.min(...d.lows))} og ${plain(Math.max(...d.lows))}.`],
   [`Hold dem, og post til ${plain(d.sell)} når prisen er tilbage`,`Typisk ${fmtH(Math.max(d.hours,1))} efter dykket. Du får "Sælg nu"-besked, så snart den er der, også før tid. Sælg aldrig under ${plain(d.min_sell)}.`],
-  [d.in_dip?`Forventet solgt ${eta(Math.max(d.hours,1)+Math.max(1,d.qty/d.spd*24*COMP))}`:`Ca. +${plain(d.total_profit)} pr. runde`,`Der sælges ca. ${num(d.spd)} om dagen, så dine ${d.qty} stk bliver hurtigt solgt, når prisen er oppe. Målet blev ramt ${Math.round(d.success*d.n)} af ${d.n} gange i testen, ${pct(d.exp)} i snit efter cut, værst ${pct(d.worst_ret)}.`]])}
+  [d.in_dip?`Forventet solgt ${eta(Math.max(d.hours,1)+Math.max(1,d.qty/d.spd*24*COMP))}`:`Ca. +${plain(d.total_profit)} pr. runde`,`Der sælges ca. ${num(d.spd)} om dagen, så dine ${d.qty} stk bliver hurtigt solgt, når prisen er oppe. I testen kom prisen ned under købsprisen ${d.n} af ${d.days} dage, og salgsprisen blev nået ${Math.round(d.success*d.n)} af de ${d.n} gange: ${pct(d.exp)} i snit efter cut, værst ${pct(d.worst_ret)}.`]])}
 function timePlan(t){const b=t.phase==='buy'?new Date():nextAt(t.buy_from),sAt=nextAt(t.sell_from,b.getTime()+3*3600e3);return planHtml([
   [t.phase==='buy'?`Køb nu (til kl. ${hh(t.buy_to)}): under ${plain(t.buy_under)}, op til ${t.qty} stk`:`Køb ${dayWord(b)} kl. ${hh(t.buy_from)}–${hh(t.buy_to)}: under ${plain(t.buy_under)}, op til ${t.qty} stk`,'Det er der, varen plejer at være billigst. Du får en push-besked, når tidsrummet starter.'],
   [`Post ${dayWord(sAt)} kl. ${hh(t.sell_from)} til ${plain(t.sell)} pr. stk`,`Hold varerne til da. Post ikke under ${plain(t.min_sell)}.`],
@@ -366,11 +366,11 @@ function renderBest(D){
   ${timePlan(tb)}
   <div class="acts"><button class="btn pri" data-tbuy="${tb.id}">Jeg har købt den</button><button class="btn" data-copy="${esc(tb.name)}">Kopiér navn</button></div>`;return}
   if(!d){const w=D[0];$('#best').innerHTML=`<div class="lbl">Dyk-køb</div><h2 style="font-size:30px;margin:12px 0">Ingen dyk lige nu</h2><p class="empty">Guldmaskinen overvåger ${D.length} varer, der plejer at dykke og komme tilbage. Du får en push-besked, så snart en af dem er nede. Nye priser kommer ca. <b>kl. ${hm(f.next_scan)}</b>.${w?` Tættest på et dyk: <b>${esc(w.name)}</b>, ${plain(w.mkt)} nu, køb under ${plain(w.buy_under)}.`:''}</p>`;return}
-  $('#best').innerHTML=`<div class="lbl">Dyk lige nu · målet ramt ${Math.round(d.success*d.n)} af ${d.n} gange</div>
+  $('#best').innerHTML=`<div class="lbl">Dyk lige nu · solgt i toppen ${Math.round(d.success*d.n)} af ${d.n} gange</div>
   <div class="item"><img src="${esc(icon(d.icon))}" alt="" onerror="this.style.visibility='hidden'"><h2><a class="q${esc(d.q)}" href="${esc(link(d.id))}" target="_blank" rel="noopener">${esc(d.name)}</a></h2></div>
   <div class="prices"><div class="price go"><span>Køb alt under</span><b>${coins(d.buy_under)}</b></div><div class="price"><span>Sælg for, når den er tilbage</span><b>${coins(d.sell)}</b></div><div class="price"><span>Profit på ${d.qty} stk</span><b>${coins(d.total_profit)}</b></div></div>
   ${dipPlan(d)}
-  <div>${spark(d.spark,[d.buy_under,d.sell])}<div class="hint">Pris de sidste 3 døgn. Prikket: køb under. Stiplet: sælg for.</div></div>
+  <div>${spark(d.spark,[d.buy_under,d.sell])}<div class="hint">Pris de sidste 3 døgn (glattet, uden sweeps). Prikket: køb under. Stiplet: sælg for.</div></div>
   <div class="acts"><button class="btn pri" data-buy="${d.id}">Jeg har købt den</button><button class="btn" data-copy="${esc(d.name)}">Kopiér navn</button></div>`;
 }
 function renderSum(){

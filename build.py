@@ -23,7 +23,7 @@ API = "https://umbralmarket.com/api/forever/v1"
 UA = "Guldmaskinen/1.0 (personal AH dashboard)"
 HOUSES = {"alliance": 110, "horde": 113}  # EU PvP (sæt A)
 TZ = ZoneInfo("Europe/Copenhagen")
-KEEP_HOURS = 14 * 24
+KEEP_HOURS = 28 * 24  # 4 ugers timepriser: jo længere, jo sikrere test
 SEED_ITEMS = 320
 os.makedirs(CACHE, exist_ok=True)
 os.makedirs(SITE, exist_ok=True)
@@ -91,22 +91,25 @@ def hh(h):
 # ---------- timepriser (til nat/dag-mønstre) ----------
 
 def store_load(f):
+    """data[id][time] = [markedspris, antal på AH] (antal kan mangle i gamle data)."""
     s = load(os.path.join(CACHE, "hourly_%s.json" % f), {"ts": [], "v": {}})
     data = {}
     for sid, vals in s.get("v", {}).items():
-        data[sid] = {t: v for t, v in zip(s["ts"], vals) if v}
+        qs = s.get("q", {}).get(sid) or [None] * len(vals)
+        data[sid] = {t: [v, q] for t, v, q in zip(s["ts"], vals, qs) if v}
     return data
 
 
 def store_save(f, data):
     cutoff = int(time.time()) - KEEP_HOURS * 3600
     ts = sorted({t for d in data.values() for t in d if t >= cutoff})
-    v = {}
+    v, q = {}, {}
     for sid, d in data.items():
         row = [d.get(t) for t in ts]
         if any(row):
-            v[sid] = row
-    obj = {"ts": ts, "v": v}
+            v[sid] = [x[0] if x else None for x in row]
+            q[sid] = [x[1] if x else None for x in row]
+    obj = {"ts": ts, "v": v, "q": q}
     save(os.path.join(CACHE, "hourly_%s.json" % f), obj)
     return obj
 
@@ -114,19 +117,20 @@ def store_save(f, data):
 def store_add_scan(data, items_payload, items):
     hour = int(items_payload["ts"]) // 3600 * 3600
     for iid, it in items.items():
-        if (it["sold_per_day"] or 0) >= 10 and (it["mkt"] or 0) >= 500:
-            data.setdefault(str(iid), {})[hour] = it["mkt"]
+        if (it["sold_per_day"] or 0) >= 50 and (it["mkt"] or 0) >= 200:
+            data.setdefault(str(iid), {})[hour] = [it["mkt"], it.get("qty")]
 
 
 def store_seed(data, items, house):
     """Første gang: hent en uges timepriser for de mest handlede varer, så mønstrene kan ses med det samme."""
-    liquid = [it for it in items.values() if (it["sold_per_day"] or 0) >= 20 and (it["mkt"] or 0) >= 500]
+    liquid = [it for it in items.values() if (it["sold_per_day"] or 0) >= 100 and (it["mkt"] or 0) >= 200]
     liquid.sort(key=lambda it: -(it["sold_per_day"] * it["mkt"]))
     n = 0
     week = int(time.time()) - 6 * 86400
     for it in liquid[:SEED_ITEMS]:
-        if any(t < week for t in data.get(str(it["id"]), {})):
-            continue  # har allerede en uges historik
+        old = data.get(str(it["id"]), {})
+        if any(t < week and x[1] is not None for t, x in old.items()):
+            continue  # har allerede en uges historik med antal
         try:
             h = get_json("/history/%d?region=eu&house=%d&period=7d" % (it["id"], house), tries=2)
         except Exception:
@@ -134,7 +138,9 @@ def store_seed(data, items, house):
         d = data.setdefault(str(it["id"]), {})
         for p in h.get("points", []):
             if p[2]:
-                d.setdefault(int(p[0]) // 3600 * 3600, p[2])
+                t = int(p[0]) // 3600 * 3600
+                if t not in d or d[t][1] is None:
+                    d[t] = [p[2], p[4] if len(p) > 4 else None]
         n += 1
         time.sleep(0.4)
     print("Seedede timepriser for %d varer" % n)
@@ -180,16 +186,16 @@ def main():
             items = E._rows(items_payload)
             H[f] = {"items": items, "past": E._past_days(hist, today), "today": E.today_values(hist, today)}
             store = store_load(f)
-            if f == faction and not prev.get("seeded2_" + f):
+            if f == faction and not prev.get("seeded3_" + f):
                 store_seed(store, items, hid)
-                prev["seeded2_" + f] = True
+                prev["seeded3_" + f] = True
             store_add_scan(store, items_payload, items)
             store_obj = store_save(f, store)
             timing, index = E.find_timing(items, store_obj, TZ)
             out["factions"][f] = {
                 "updated": items_payload.get("ts"), "scanned": items_payload.get("scanned"),
                 "next_scan": (items_payload.get("ts") or 0) + 3600 + 25 * 60,
-                "dips": E.find_dips(items, store_obj, budget=budget)[:60],
+                "dips": E.find_dips(items, store_obj, TZ, budget=budget)[:60],
                 "timing": timing[:40], "index": index,
                 "hours_tracked": len(store_obj["ts"]),
             }
@@ -214,7 +220,7 @@ def main():
             open_dips[str(d["id"])] = {"name": d["name"], "buy": d["buy_under"], "sell": d["sell"],
                                        "min_sell": d["min_sell"], "hours": d["hours"], "qty": qty, "t": now}
             alerts.append(("Dyk: %s" % d["name"],
-                           "1) Køb op til %d stk under %s nu. 2) Post til %s, når prisen er oppe (typisk %s). Jeg giver besked, så snart den er der. 3) Ca. +%s i alt. Målet nået %d af %d gange i testen, %+d %% i snit efter cut." % (
+                           "1) Køb op til %d stk under %s nu. 2) Post til %s, når prisen er oppe (typisk %s). Jeg giver besked, så snart den er der. 3) Ca. +%s i alt. Solgt i toppen %d af %d gange i testen, %+d %% i snit efter cut. Prisen svinger ved normal handel, ikke fordi nogen tømmer markedet." % (
                                qty, E.gsc(d["buy_under"]), E.gsc(d["sell"]), E.fmt_hours(max(d["hours"], 1)),
                                E.gsc(d["profit"] * qty), round(d["success"] * d["n"]), d["n"], round(d["exp"] * 100)),
                            ["chart_with_downwards_trend"]))
