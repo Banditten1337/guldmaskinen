@@ -10,6 +10,8 @@ import statistics
 FACTION_CUT = 0.05      # AH-cut på Alliance/Horde
 BLACKWATER_CUT = 0.15   # AH-cut på Blackwater (neutral)
 UNDERCUT = 0.01         # sælg 1 % under målprisen, så du er billigst
+COMPETITION = 1.5       # du er ikke eneste sælger: andre underbyder dig, så salg tager ca. 50 % længere
+MAX_SELL_HOURS = 96     # bind ikke dit guld i mere end 4 dage
 
 # Grænser for et "sikkert" flip. Strammere = færre men mere sikre handler.
 RULES = {
@@ -42,6 +44,38 @@ def gsc(c):
     if cu and not g:
         parts.append("%dc" % cu)
     return " ".join(parts) or "0c"
+
+
+def units_ahead(price, minp, mkt, med, qty):
+    """Skøn over hvor mange stk der ligger billigere end din pris (køberne tager altid de billigste først).
+    Bygger på billigste pris, gennemsnittet af de billigste 15 % (ca. 7,5 %-punktet) og medianen."""
+    if not qty or not minp or price <= minp:
+        return 0.0
+    mkt = mkt or minp
+    med = max(med or mkt, mkt)
+    if price <= mkt:
+        f = 0.075 * (price - minp) / max(mkt - minp, 1)
+    elif price <= med:
+        f = 0.075 + 0.425 * (price - mkt) / max(med - mkt, 1)
+    else:
+        f = min(0.9, 0.5 + 0.4 * (price - med) / max(med, 1))
+    return f * qty
+
+
+def sell_hours(ahead, qty, spd):
+    """Forventet tid til dine stk er solgt: først skal køen foran dig sælges, så dine egne."""
+    if not spd:
+        return 9999.0
+    return (ahead + qty) / spd * 24 * COMPETITION
+
+
+def fmt_hours(h):
+    if h < 1.5:
+        return "inden for ca. en time"
+    if h < 24:
+        return "inden for ca. %d timer" % round(h)
+    d = h / 24
+    return "inden for ca. %s dage" % (("%.1f" % d).replace(".", ",").replace(",0", ""))
 
 
 def _rows(items_payload):
@@ -180,6 +214,13 @@ def find_deals(items, hist_past, budget, cut=FACTION_CUT, rules=RULES, today=Non
         # Antal: de billige stk er under 15 % af udbuddet; højst ca. én dags salg (du er ikke eneste sælger);
         # højst 30 % af budgettet
         by_sales = max(1, min(int(math.ceil(spd)), int((it["qty"] or 1) * 0.15) or 1))
+        # Køen foran dig, når du har købt de billige: de stk der ligger mellem din købspris og din salgspris
+        ahead = max(0.0, units_ahead(sell, minp, it["mkt"], it["med"], it["qty"]) - by_sales)
+        # Højst så mange, at du forventer at have solgt alt inden for 4 dage
+        fit = int(MAX_SELL_HOURS * spd / (24 * COMPETITION) - ahead)
+        if fit < 1:
+            continue
+        by_sales = min(by_sales, fit)
         by_budget = int((budget * 0.30) // minp) if budget else by_sales
         qty = min(by_sales, by_budget)
         p_sell = sale_rate if sale_rate is not None else 0.3
@@ -203,7 +244,8 @@ def find_deals(items, hist_past, budget, cut=FACTION_CUT, rules=RULES, today=Non
             "minp": minp, "max_buy": round(max_buy), "sell": round(sell), "normal": round(base["med7"]),
             "profit": round(profit), "roi": round(roi, 3), "discount": round(discount, 3),
             "qty": qty, "qty_cap": by_sales, "total_profit": round(profit * qty), "cost": minp * qty,
-            "sale_rate": sale_rate, "worst": round(downside),
+            "sale_rate": sale_rate, "worst": round(downside), "ahead": round(ahead),
+            "hours": round(sell_hours(ahead, qty, spd), 1), "min_sell": round(minp / (1 - cut) * 1.03),
             "spd": spd, "listed": it["qty"], "auctions": it["n"],
             "conf": conf, "grade": grade(conf), "reasons": reasons, "spark": base["spark"],
             "score": profit * qty * (conf / 100.0) ** 2 * (0.5 + min(p_sell, 0.5)),
@@ -437,7 +479,11 @@ def find_timing(items, store, tz, cut=FACTION_CUT, rules=TIMING_RULES):
             "sell_from": p["hi_start"], "sell_to": (p["hi_start"] + w) % 24,
             "buy_under": round(buy), "sell": round(sell), "profit": round(profit), "roi": round(profit / buy, 3),
             "hit": round(p["hit"], 2), "days": p["days"], "spd": it["sold_per_day"], "minp": it["minp"],
-            "qty_cap": max(1, int(it["sold_per_day"] * 0.15)), "grade": grade_, "worst": round(downside),
+            # I et 3-timers salgsvindue sælges ca. 1/8 af dagens salg; du får ca. halvdelen af dem.
+            # Højst 2 salgsvinduer (2 dage) med varer.
+            "per_window": round(it["sold_per_day"] * w / 24 / COMPETITION, 1),
+            "qty_cap": max(1, int(it["sold_per_day"] * w / 24 / COMPETITION * 2)), "grade": grade_, "worst": round(downside),
+            "min_sell": round(buy / (1 - cut) * 1.03),
             "score": profit * min(it["sold_per_day"] * 0.15, 200) * p["hit"] ** 2,
         })
     out.sort(key=lambda x: x["score"], reverse=True)

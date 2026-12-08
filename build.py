@@ -203,9 +203,11 @@ def main():
             key = "deal:%s:%d" % (d["id"], d["minp"] // 100)
             if key not in seen:
                 seen[key] = now
-                alerts.append(("Køb: %s" % d["name"],
-                               "Køb op til %d stk under %s. Sælg for %s. Ca. +%s i alt (sikkerhed %s)." % (
-                                   qty, E.gsc(d["max_buy"]), E.gsc(d["sell"]), E.gsc(d["profit"] * qty), d["grade"]),
+                hrs = E.sell_hours(d["ahead"], qty, d["spd"])
+                alerts.append(("Køb nu: %s" % d["name"],
+                               "1) Køb op til %d stk under %s nu. 2) Post med det samme til %s. 3) Forventet solgt %s. Ca. +%s i alt (sikkerhed %s)." % (
+                                   qty, E.gsc(d["max_buy"]), E.gsc(d["sell"]), E.fmt_hours(hrs),
+                                   E.gsc(d["profit"] * qty), d["grade"]),
                                ["moneybag"]))
         # varer du har, der skal sælges
         for h in holdings:
@@ -241,9 +243,11 @@ def main():
         seen[key] = now
         n_time += 1
         alerts.append(("Billig-tid: %s" % t["name"],
-                       "Køb op til %d stk under %s nu (kl. %s–%s). Sælg kl. %s–%s for %s. Ca. +%s i alt. Holdt %d%% af dagene." % (
-                           qty, E.gsc(t["buy_under"]), hh(t["buy_from"]), hh(t["buy_to"]), hh(t["sell_from"]),
-                           hh(t["sell_to"]), E.gsc(t["sell"]), E.gsc(t["profit"] * qty), round(t["hit"] * 100)),
+                       "1) Køb op til %d stk under %s nu (til kl. %s). 2) Post kl. %s til %s. 3) Forventet solgt kl. %s–%s%s. Ca. +%s i alt. Holdt %d%% af dagene." % (
+                           qty, E.gsc(t["buy_under"]), hh(t["buy_to"]), hh(t["sell_from"]), E.gsc(t["sell"]),
+                           hh(t["sell_from"]), hh(t["sell_to"]),
+                           "" if qty <= t["per_window"] else " (resten dagen efter)",
+                           E.gsc(t["profit"] * qty), round(t["hit"] * 100)),
                        ["crescent_moon"]))
 
     if first_run:
