@@ -189,7 +189,7 @@ def main():
             out["factions"][f] = {
                 "updated": items_payload.get("ts"), "scanned": items_payload.get("scanned"),
                 "next_scan": (items_payload.get("ts") or 0) + 3600 + 25 * 60,
-                "dips": E.find_dips(items, store_obj)[:60],
+                "dips": E.find_dips(items, store_obj, budget=budget)[:60],
                 "timing": timing[:40], "index": index,
                 "hours_tracked": len(store_obj["ts"]),
             }
@@ -214,9 +214,9 @@ def main():
             open_dips[str(d["id"])] = {"name": d["name"], "buy": d["buy_under"], "sell": d["sell"],
                                        "min_sell": d["min_sell"], "hours": d["hours"], "qty": qty, "t": now}
             alerts.append(("Dyk: %s" % d["name"],
-                           "1) Køb op til %d stk under %s nu. 2) Post til %s, når prisen er tilbage (typisk inden ca. %s). Jeg giver besked, så snart den er det. 3) Ca. +%s i alt. Kom tilbage %d af %d gange i testen." % (
+                           "1) Køb op til %d stk under %s nu. 2) Post til %s, når prisen er oppe (typisk %s). Jeg giver besked, så snart den er der. 3) Ca. +%s i alt. Målet nået %d af %d gange i testen, %+d %% i snit efter cut." % (
                                qty, E.gsc(d["buy_under"]), E.gsc(d["sell"]), E.fmt_hours(max(d["hours"], 1)),
-                               E.gsc(d["profit"] * qty), round(d["success"] * d["n"]), d["n"]),
+                               E.gsc(d["profit"] * qty), round(d["success"] * d["n"]), d["n"], round(d["exp"] * 100)),
                            ["chart_with_downwards_trend"]))
         # salgsvagt: prisen er tilbage (måske før tid), eller den kom ikke tilbage
         for sid, o in list(open_dips.items()):

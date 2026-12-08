@@ -491,21 +491,21 @@ def find_timing(items, store, tz, cut=FACTION_CUT, rules=TIMING_RULES):
     return out, index
 
 
-# ---------- dyk-og-tilbage: køb når prisen dykker, sælg når den er tilbage (mean reversion) ----------
+# ---------- svingere: køb i bunden af døgnets sving, sælg når den er oppe igen ----------
 
 DIP_RULES = {
     "lookback_h": 72,        # "normalt niveau" = de sidste 3 døgns timepriser
     "buy_q": 0.20,           # køb når prisen er blandt de laveste 20 % af de sidste 3 døgn
-    "sell_q": 0.70,          # sælg når den er tilbage over 70 %-niveauet
-    "hold_h": 36,            # du holder højst ca. 1,5 døgn
+    "targets": (1.10, 1.15, 1.20, 1.25, 1.30, 1.40, 1.50, 1.60, 1.75, 2.00),  # mulige salgsmål (x købsprisen)
+    "sustain_h": 3,          # målet tæller kun, hvis prisen holder sig der mindst 3 timer (ikke en enkelt spids)
+    "hold_h": 30,            # du holder højst ca. et døgn
     "min_episodes": 6,       # mindst 6 dyk i historikken at teste på
-    "min_success": 0.80,     # prisen skal være kommet tilbage mindst 80 % af gangene
-    "trend_band": (0.85, 1.25),  # niveauet skal ligge fast: ikke styrte, ikke bare stige (så "kommer tilbage" er tilfældigt)
+    "min_success": 0.80,     # målet skal være nået mindst 80 % af gangene (ærlig test)
+    "min_exp": 0.10,         # mindst 10 % gennemsnitligt afkast efter cut, fejlene regnet med
+    "max_worst": -0.15,      # det værste dyk i testen må højst have kostet 15 %
+    "min_sold_per_day": 100, # kun varer med stor omsætning
+    "trend_band": (0.80, 1.30),  # niveauet må ikke være ved at styrte eller skyde i vejret
     "max_list": 20,
-    "min_ret": 0.08,         # mindst 8 % afkast efter cut, når det lykkes
-    "min_exp": 0.06,         # mindst 6 % forventet afkast, når man regner fejlene med
-    "max_worst": -0.20,      # værste dyk i testen må højst have kostet 20 %
-    "min_sold_per_day": 20,  # skal sælge meget, så du kan komme af med det igen
 }
 
 
@@ -519,22 +519,18 @@ def _q(vals, q):
     return s[lo] + (s[hi] - s[lo]) * (k - lo)
 
 
-def dip_backtest(ts_list, values, cut=FACTION_CUT, rules=DIP_RULES):
-    """Gennemspiller historikken: hver gang prisen dykkede under 20 %-niveauet, blev den så
-    solgt over 70 %-niveauet inden for 36 timer? Bruger kun data FØR købet til at sætte priserne."""
+def _dip_episodes(ts_list, values, rules):
+    """Hver gang prisen gik ned under 20 %-niveauet (sat ud fra de 3 døgn FØR): købspris, niveau og de næste timer."""
     pts = [(t, v) for t, v in zip(ts_list, values) if v]
-    if len(pts) < rules["lookback_h"] + 24:
-        return None
     L, Hh = rules["lookback_h"] * 3600, rules["hold_h"] * 3600
-    eps, in_dip = [], False
-    j0 = 0
+    eps, in_dip, j0 = [], False, 0
     for i, (t, v) in enumerate(pts):
         while pts[j0][0] < t - L:
             j0 += 1
         win = [x for _, x in pts[j0:i]]
         if len(win) < rules["lookback_h"] * 0.6:
             continue
-        b, s = _q(win, rules["buy_q"]), _q(win, rules["sell_q"])
+        b = _q(win, rules["buy_q"])
         if v > b:
             in_dip = False
             continue
@@ -543,35 +539,58 @@ def dip_backtest(ts_list, values, cut=FACTION_CUT, rules=DIP_RULES):
         in_dip = True
         if pts[-1][0] < t + Hh:
             break  # ikke nok fremtid at teste på
-        sell = s * (1 - UNDERCUT)
-        hit = None
-        last = v
-        for t2, v2 in pts[i + 1:]:
-            if t2 > t + Hh:
-                break
-            last = v2
-            if v2 >= s:
-                hit = (t2 - t) / 3600
-                break
-        if hit is not None:
-            ret = sell * (1 - cut) / v - 1
-        else:
-            ret = last * (1 - UNDERCUT) * (1 - cut) / v - 1
-        eps.append({"ret": ret, "hours": hit, "ok": hit is not None})
+        fut = [(t2, x) for t2, x in pts[i + 1:] if t2 <= t + Hh]
+        if fut:
+            eps.append((t, v, b, fut))
+    return eps
+
+
+def _ep_result(ep, T, cut, sustain):
+    t, v, b, fut = ep
+    tgt, above, first = T * b, 0, None
+    for t2, x in fut:
+        if x >= tgt:
+            above += 1
+            first = first or t2
+            if above >= sustain:
+                return tgt * (1 - UNDERCUT) * (1 - cut) / v - 1, (first - t) / 3600
+    return fut[-1][1] * (1 - UNDERCUT) * (1 - cut) / v - 1, None
+
+
+def _best_target(eps, cut, rules):
+    best = None
+    for T in rules["targets"]:
+        res = [_ep_result(e, T, cut, rules["sustain_h"]) for e in eps]
+        hit = sum(h is not None for _, h in res) / len(res)
+        m = statistics.mean(r for r, _ in res)
+        if hit >= rules["min_success"] and (best is None or m > best[1]):
+            best = (T, m)
+    return best
+
+
+def dip_backtest(ts_list, values, cut=FACTION_CUT, rules=DIP_RULES):
+    """Ærlig test: for hvert dyk vælges salgsmålet UDEN at kende det dyk (leave-one-out), og så ses hvad der skete."""
+    eps = _dip_episodes(ts_list, values, rules)
     if len(eps) < rules["min_episodes"]:
         return None
-    ok = [e for e in eps if e["ok"]]
-    return {
-        "n": len(eps), "success": len(ok) / len(eps),
-        "exp": statistics.mean(e["ret"] for e in eps),
-        "ok_ret": statistics.median(e["ret"] for e in ok) if ok else 0,
-        "worst": min(e["ret"] for e in eps),
-        "hours": statistics.median(e["hours"] for e in ok) if ok else None,
-    }
+    rets, hours = [], []
+    for i in range(len(eps)):
+        bt = _best_target(eps[:i] + eps[i + 1:], cut, rules)
+        if not bt:
+            return None
+        r, h = _ep_result(eps[i], bt[0], cut, rules["sustain_h"])
+        rets.append(r)
+        if h is not None:
+            hours.append(h)
+    full = _best_target(eps, cut, rules)
+    if not full:
+        return None
+    return {"n": len(eps), "success": len(hours) / len(eps), "exp": statistics.mean(rets),
+            "worst": min(rets), "hours": statistics.median(hours) if hours else None, "T": full[0]}
 
 
-def find_dips(items, store, cut=FACTION_CUT, rules=DIP_RULES):
-    """Varer der historisk er kommet tilbage efter et dyk, med dagens købs- og salgspris."""
+def find_dips(items, store, cut=FACTION_CUT, rules=DIP_RULES, budget=200 * 10000):
+    """Varer, der svinger hårdt og stabilt op og ned, med dagens købs- og salgspris."""
     out = []
     ts_list = store.get("ts", [])
     if not ts_list:
@@ -582,46 +601,39 @@ def find_dips(items, store, cut=FACTION_CUT, rules=DIP_RULES):
         it = items.get(int(sid))
         if not it or not it["minp"] or (it["sold_per_day"] or 0) < rules["min_sold_per_day"]:
             continue
-        bt = dip_backtest(ts_list, vals, cut, rules)
-        if not bt:
-            continue
-        if (bt["success"] < rules["min_success"] or bt["exp"] < rules["min_exp"]
-                or bt["ok_ret"] < rules["min_ret"] or bt["worst"] < rules["max_worst"]):
-            continue
         win = [v for t, v in zip(ts_list, vals) if v and t > now - L]
-        if len(win) < rules["lookback_h"] * 0.6:
-            continue
-        last24 = [v for t, v in zip(ts_list, vals) if v and t > now - 24 * 3600]
-        # Er niveauet ved at styrte? Så er det ikke et dyk, men et fald.
-        if last24 and statistics.median(last24) < 0.85 * statistics.median(win):
-            continue
         prev = [v for t, v in zip(ts_list, vals) if v and now - 2 * L < t <= now - L]
-        if len(prev) < rules["lookback_h"] * 0.4:
+        if len(win) < rules["lookback_h"] * 0.6 or len(prev) < rules["lookback_h"] * 0.4:
             continue
         drift = statistics.median(win) / statistics.median(prev)
-        lo_b, hi_b = rules["trend_band"]
-        if not lo_b <= drift <= hi_b:
+        if not rules["trend_band"][0] <= drift <= rules["trend_band"][1]:
+            continue
+        last24 = [v for t, v in zip(ts_list, vals) if v and t > now - 24 * 3600]
+        if last24 and statistics.median(last24) < 0.85 * statistics.median(win):
+            continue  # er ved at falde nu: det er et fald, ikke et dyk
+        bt = dip_backtest(ts_list, vals, cut, rules)
+        if (not bt or bt["success"] < rules["min_success"] or bt["exp"] < rules["min_exp"]
+                or bt["worst"] < rules["max_worst"]):
             continue
         buy = _q(win, rules["buy_q"])
-        sell = _q(win, rules["sell_q"]) * (1 - UNDERCUT)
+        sell = buy * bt["T"] * (1 - UNDERCUT)
         profit = sell * (1 - cut) - buy
-        if profit / buy < rules["min_ret"]:
-            continue
         spd = it["sold_per_day"]
         now_price = it["mkt"] or it["minp"]  # samme mål som i testen (snit af de billigste 15 %)
+        qty_cap = max(1, int(spd * 0.5))     # du skal kunne sælge det igen på ca. et halvt døgn
+        qty = min(qty_cap, int(budget * 0.5 // buy))
         out.append({
             "id": it["id"], "name": it["name"], "q": it["q"], "icon": it["icon"],
             "buy_under": round(buy), "sell": round(sell), "profit": round(profit), "roi": round(profit / buy, 3),
             "minp": it["minp"], "mkt": now_price, "in_dip": now_price <= buy, "drift": round(drift, 2),
             "success": round(bt["success"], 2), "n": bt["n"], "exp": round(bt["exp"], 3),
             "worst_ret": round(bt["worst"], 3), "worst": round(max(0.0, -bt["worst"]) * buy),
-            "hours": round(bt["hours"] or 0, 1), "spd": spd,
-            # Du skal kunne sælge det igen på ca. et halvt døgn i de dyre timer
-            "qty_cap": max(1, int(spd * 0.5)),
+            "hours": round(bt["hours"] or 0, 1), "spd": spd, "qty_cap": qty_cap,
             "min_sell": round(buy / (1 - cut) * 1.03),
             "low": round(min(win)), "high": round(max(win)),
-            "spark": [v for t, v in zip(ts_list, vals) if t > now - L][::3],
-            "score": profit * min(spd * 0.5, 300) * bt["success"] ** 2,
+            "spark": [v for t, v in zip(ts_list, vals) if t > now - L][::2],
+            # forventet guld pr. runde med dit budget, gange hvor sikkert det er
+            "score": bt["exp"] * buy * qty * bt["success"],
         })
     out.sort(key=lambda x: -x["score"])
     out = out[:rules["max_list"]]
