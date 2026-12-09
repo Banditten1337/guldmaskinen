@@ -1,17 +1,16 @@
 # Guldmaskinen
 
-AH-flip til WoW Forever, EU PvP. Den viser, hvad du skal købe og sælge, og hvornår. Push-beskederne kommer via ntfy.
+Holder øje med **Large Radiant Shard** på WoW Forever, EU PvP (Alliance), og sender push via ntfy:
 
-- **Køb nu**: få billige stk i et marked, hvor resten stadig ligger på normalprisen. Varer i markeder, der er ved at falde, bliver sorteret fra.
-- **Nat og dag**: varer med et fast døgnmønster. Hver dag er testet mod mønsteret fra de andre dage.
-- **Mine varer**: viser, hvornår du skal sælge, og til hvilken pris.
+- **KØB**: billigste pris er mindst 15 % under normalen. Du får besked igen, når du kan sælge dem 12 % dyrere (ca. +6 % efter AH-cut).
+- **SÆLG**: billigste pris er mindst 8 % over normalen. Så skal dine farmede shards sælges.
+- Normalen er midterprisen (median) af den billigste pris de sidste 24 timer, så niveauerne følger markedet.
 
 ## Sådan kører den
-`.github/workflows/guldmaskinen.yml` kører `build.py` hvert 20. minut. Den henter priser, skriver `site/state.json`, udgiver siden på GitHub Pages og sender push til ntfy-emnet i hemmeligheden `NTFY_TOPIC`.
+`.github/workflows/guldmaskinen.yml` kører `build.py` hvert 20. minut. Den henter shard-prisen, skriver `site/state.json`, udgiver siden på GitHub Pages og sender push til ntfy-emnet i hemmeligheden `NTFY_TOPIC`.
 
-## Indstillinger
-- `config.json`: faction og budget, som push-beskederne bruger.
-- `holdings.json`: dine køb. Siden skriver dem her, når synk er slået til.
-- Reglerne står øverst i `engine.py` (`RULES`, `TIMING_RULES`).
+- Skift faction i `config.json` (`alliance` eller `horde`).
+- Reglerne står øverst i `build.py`.
+- Test reglerne på de sidste 7 dage: `python3 build.py --replay`
 
 Priser: [Data by Umbral Market](https://umbralmarket.com/forever), fra Blizzards AH-data. Der er ingen garanti, så tjek altid prisen i spillet.
